@@ -1,0 +1,290 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spotter-routing.local/schema/analyze_response.schema.json",
+  "title": "AnalyzeTripResponse",
+  "description": "200 response of POST /api/trips/analyze/. Coordinates are [lon, lat]. Times are ISO 8601; trip, ETA and arrival times carry the origin's UTC offset, corridor hours are UTC. null means unknown, never zero.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["trip", "recommendation", "routes", "corridor", "warnings"],
+  "properties": {
+    "trip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "origin",
+        "destination",
+        "origin_timezone",
+        "departure_time",
+        "load_weight_lb",
+        "checkpoint_interval_miles"
+      ],
+      "properties": {
+        "origin": { "$ref": "#/$defs/TripPlace" },
+        "destination": { "$ref": "#/$defs/TripPlace" },
+        "origin_timezone": { "type": "string", "minLength": 1 },
+        "departure_time": { "$ref": "#/$defs/OffsetDateTime" },
+        "load_weight_lb": { "type": "number", "exclusiveMinimum": 0, "maximum": 200000 },
+        "checkpoint_interval_miles": { "enum": [10, 25, 50] }
+      }
+    },
+    "recommendation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["route_id", "label", "reason"],
+      "properties": {
+        "route_id": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    },
+    "routes": {
+      "description": "In the routing provider's order; rank 1 is the recommended route.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": { "$ref": "#/$defs/Route" }
+    },
+    "corridor": { "$ref": "#/$defs/Corridor" },
+    "warnings": { "type": "array", "items": { "$ref": "#/$defs/Warning" } }
+  },
+  "$defs": {
+    "OffsetDateTime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$"
+    },
+    "UtcDateTime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:00:00Z$"
+    },
+    "Coordinates": {
+      "description": "[lon, lat]",
+      "type": "array",
+      "prefixItems": [
+        { "type": "number", "minimum": -180, "maximum": 180 },
+        { "type": "number", "minimum": -90, "maximum": 90 }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "Miles": { "type": "number", "minimum": 0 },
+    "RiskLabel": { "enum": ["Low", "Moderate", "High", "Severe", "No Travel", "Unknown"] },
+    "NullableNumber": { "type": ["number", "null"] },
+    "TripPlace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "lat", "lon"],
+      "properties": {
+        "label": { "type": "string", "minLength": 1 },
+        "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+        "lon": { "type": "number", "minimum": -180, "maximum": 180 }
+      }
+    },
+    "Route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "route_id",
+        "label",
+        "rank",
+        "recommended",
+        "source",
+        "distance_miles",
+        "duration_seconds",
+        "arrival_time",
+        "eta_method",
+        "geometry",
+        "summary",
+        "checkpoints",
+        "positions_by_hour"
+      ],
+      "properties": {
+        "route_id": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "rank": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "recommended": { "type": "boolean" },
+        "source": { "enum": ["provider", "via_point_alternative", "dev_fixture"] },
+        "distance_miles": { "type": "number", "exclusiveMinimum": 0 },
+        "duration_seconds": { "type": "number", "exclusiveMinimum": 0 },
+        "arrival_time": { "$ref": "#/$defs/OffsetDateTime" },
+        "eta_method": { "enum": ["provider_sections", "distance_weighted"] },
+        "geometry": {
+          "description": "Simplified for display (at most 1,500 points); calculations use the full provider geometry.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "coordinates"],
+          "properties": {
+            "type": { "const": "LineString" },
+            "coordinates": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 1500,
+              "items": { "$ref": "#/$defs/Coordinates" }
+            }
+          }
+        },
+        "summary": { "$ref": "#/$defs/RouteSummary" },
+        "checkpoints": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "#/$defs/Checkpoint" }
+        },
+        "positions_by_hour": {
+          "description": "Truck position at departure + 0 h ... + 48 h (49 entries).",
+          "type": "array",
+          "minItems": 49,
+          "maxItems": 49,
+          "items": { "$ref": "#/$defs/TruckPosition" }
+        }
+      }
+    },
+    "RouteSummary": {
+      "description": "Miles and average risk rounded to 0.1, exactly as ranked.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total_miles",
+        "no_travel_miles",
+        "severe_miles",
+        "high_miles",
+        "moderate_miles",
+        "low_miles",
+        "unknown_miles",
+        "average_risk_score",
+        "forecast_coverage_pct",
+        "incomplete",
+        "has_no_travel",
+        "exceeds_11h_driving"
+      ],
+      "properties": {
+        "total_miles": { "$ref": "#/$defs/Miles" },
+        "no_travel_miles": { "$ref": "#/$defs/Miles" },
+        "severe_miles": { "$ref": "#/$defs/Miles" },
+        "high_miles": { "$ref": "#/$defs/Miles" },
+        "moderate_miles": { "$ref": "#/$defs/Miles" },
+        "low_miles": { "$ref": "#/$defs/Miles" },
+        "unknown_miles": { "$ref": "#/$defs/Miles" },
+        "average_risk_score": {
+          "description": "0 (Low) to 4 (No Travel); null when no checkpoint has a forecast.",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 4
+        },
+        "forecast_coverage_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "incomplete": { "type": "boolean" },
+        "has_no_travel": { "type": "boolean" },
+        "exceeds_11h_driving": { "type": "boolean" }
+      }
+    },
+    "Checkpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checkpoint_id",
+        "sequence",
+        "is_endpoint",
+        "distance_from_start_miles",
+        "segment_miles",
+        "route_pct",
+        "latitude",
+        "longitude",
+        "eta",
+        "weather",
+        "risk"
+      ],
+      "properties": {
+        "checkpoint_id": { "type": "string", "minLength": 1 },
+        "sequence": { "type": "integer", "minimum": 0 },
+        "is_endpoint": { "type": "boolean" },
+        "distance_from_start_miles": { "$ref": "#/$defs/Miles" },
+        "segment_miles": { "$ref": "#/$defs/Miles" },
+        "route_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
+        "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
+        "eta": { "$ref": "#/$defs/OffsetDateTime" },
+        "weather": {
+          "description": "Values at the ETA's forecast hour. rain_in_hr is rain + showers. Gusts are for display only.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["wind_mph", "wind_gusts_mph", "rain_in_hr", "snow_in_hr"],
+          "properties": {
+            "wind_mph": { "$ref": "#/$defs/NullableNumber" },
+            "wind_gusts_mph": { "$ref": "#/$defs/NullableNumber" },
+            "rain_in_hr": { "$ref": "#/$defs/NullableNumber" },
+            "snow_in_hr": { "$ref": "#/$defs/NullableNumber" }
+          }
+        },
+        "risk": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["wind", "rain", "snow", "overall"],
+          "properties": {
+            "wind": { "$ref": "#/$defs/RiskLabel" },
+            "rain": { "$ref": "#/$defs/RiskLabel" },
+            "snow": { "$ref": "#/$defs/RiskLabel" },
+            "overall": { "$ref": "#/$defs/RiskLabel" }
+          }
+        }
+      }
+    },
+    "TruckPosition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["coordinates", "distance_from_start_miles", "arrived"],
+      "properties": {
+        "coordinates": { "$ref": "#/$defs/Coordinates" },
+        "distance_from_start_miles": { "$ref": "#/$defs/Miles" },
+        "arrived": { "type": "boolean" }
+      }
+    },
+    "Corridor": {
+      "description": "Heatmap grid: risk_score[point][hour], 0-4, null = no forecast. hours[0] is the departure hour (UTC, rounded down).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hours", "points", "risk_score", "legend", "cell_size_deg"],
+      "properties": {
+        "hours": {
+          "type": "array",
+          "minItems": 49,
+          "maxItems": 49,
+          "items": { "$ref": "#/$defs/UtcDateTime" }
+        },
+        "points": { "type": "array", "items": { "$ref": "#/$defs/Coordinates" } },
+        "risk_score": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 49,
+            "maxItems": 49,
+            "items": { "type": ["integer", "null"], "minimum": 0, "maximum": 4 }
+          }
+        },
+        "legend": { "type": "string", "minLength": 1 },
+        "cell_size_deg": {
+          "description": "Grid cell size; null when the corridor was left out to stay within the weather request limit.",
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "Warning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "severity", "message"],
+      "properties": {
+        "code": {
+          "enum": [
+            "fewer_routes",
+            "weather_unavailable",
+            "missing_forecast",
+            "driving_limit",
+            "all_routes_no_travel",
+            "weather_grid",
+            "dev_fixture"
+          ]
+        },
+        "severity": { "enum": ["info", "warning", "danger"] },
+        "message": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

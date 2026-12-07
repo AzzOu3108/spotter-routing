@@ -1,0 +1,413 @@
+"""The analyze-trip use case: routes, ETA-aware weather risk, ranking and the corridor.
+
+ASSESSMENT REQUIREMENT: up to three truck routes, weather sampled every 10/25/50
+miles at the truck's estimated arrival time, the risk table and load rules, the
+route ranking with its reason, and a 0-48 h weather heatmap along the corridor.
+
+Stages follow spec v1.0 §4. Every number comes from a provider or a domain
+function; this module only orders the calls, collects warnings and times the
+stages. Missing data stays missing: an unknown forecast is reported as Unknown and
+never replaced by a guess (spec v1.0 §10).
+"""
+
+import logging
+import time
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import StrEnum
+
+from trips.domain.checkpoints import place_checkpoints
+from trips.domain.corridor import (
+    HEATMAP_HOURS,
+    CorridorHeatmap,
+    WeatherGridPlan,
+    build_corridor_heatmap,
+    forecast_window,
+    plan_weather_grid,
+)
+from trips.domain.eta import (
+    EtaMethod,
+    TruckPosition,
+    build_timeline,
+    estimate_eta,
+    exceeds_driving_limit,
+    truck_position_at,
+)
+from trips.domain.forecast_hour import sample_forecast
+from trips.domain.models import (
+    Checkpoint,
+    HourlyForecast,
+    LatLon,
+    RiskLevel,
+    Route,
+    RouteSource,
+    WeatherSample,
+)
+from trips.domain.ranking import (
+    RiskSegment,
+    RouteCandidate,
+    RouteSummary,
+    rank_routes,
+    summarize_route,
+)
+from trips.domain.risk import RiskAssessment, assess_weather
+from trips.domain.simplify import simplify_line
+from trips.providers.errors import NoRouteError, ProviderError
+from trips.providers.routing.base import DEV_FIXTURE_WARNING, RoutingProvider
+from trips.providers.weather.base import WeatherProvider
+
+logger = logging.getLogger(__name__)
+
+# ASSESSMENT REQUIREMENT: compare three routes.
+MAX_ROUTES = 3
+
+_NO_WEATHER = WeatherSample(
+    wind_speed_mph=None, rain_in_per_hr=None, showers_in_per_hr=None, snowfall_in_per_hr=None
+)
+
+
+class Severity(StrEnum):
+    """How prominently the UI shows a warning."""
+
+    INFO = "info"
+    WARNING = "warning"
+    DANGER = "danger"
+
+
+class WarningCode(StrEnum):
+    FEWER_ROUTES = "fewer_routes"
+    WEATHER_UNAVAILABLE = "weather_unavailable"
+    MISSING_FORECAST = "missing_forecast"
+    DRIVING_LIMIT = "driving_limit"
+    ALL_ROUTES_NO_TRAVEL = "all_routes_no_travel"
+    WEATHER_GRID = "weather_grid"
+    DEV_FIXTURE = "dev_fixture"
+
+
+@dataclass(frozen=True, slots=True)
+class TripWarning:
+    code: WarningCode
+    severity: Severity
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
+class TripEndpoint:
+    """An origin or destination as the user picked it from the suggestions."""
+
+    label: str
+    position: LatLon
+
+
+@dataclass(frozen=True, slots=True)
+class TripRequest:
+    """A validated analysis request (the API layer validates; see serializers)."""
+
+    origin: TripEndpoint
+    destination: TripEndpoint
+    origin_timezone: str
+    departure: datetime  # aware, in the origin's UTC offset
+    load_weight_lb: float
+    checkpoint_interval_miles: int
+
+
+@dataclass(frozen=True, slots=True)
+class CheckpointResult:
+    checkpoint: Checkpoint
+    eta: datetime  # in the departure's UTC offset
+    weather: WeatherSample  # all None when the cell has no forecast
+    risk: RiskAssessment
+
+
+@dataclass(frozen=True, slots=True)
+class RouteResult:
+    route: Route
+    label: str
+    rank: int  # 1 = recommended
+    eta_method: EtaMethod
+    arrival: datetime
+    exceeds_driving_limit: bool
+    display_line: tuple[LatLon, ...]  # simplified for the map; calculations use route
+    summary: RouteSummary
+    checkpoints: tuple[CheckpointResult, ...]
+    positions_by_hour: tuple[TruckPosition, ...]  # departure + 0 h ... + 48 h
+
+    @property
+    def recommended(self) -> bool:
+        return self.rank == 1
+
+
+@dataclass(frozen=True, slots=True)
+class Recommendation:
+    route_id: str
+    label: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class TripAnalysis:
+    request: TripRequest
+    routes: tuple[RouteResult, ...]  # in the provider's order
+    recommendation: Recommendation
+    corridor: CorridorHeatmap
+    warnings: tuple[TripWarning, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _RoutePlan:
+    """A route with its checkpoints and arrival times, before weather."""
+
+    route: Route
+    label: str
+    eta_method: EtaMethod
+    checkpoints: tuple[Checkpoint, ...]
+    etas: tuple[datetime, ...]
+    arrival: datetime
+    positions_by_hour: tuple[TruckPosition, ...]
+
+
+def analyze_trip(
+    request: TripRequest,
+    routing: RoutingProvider,
+    weather: WeatherProvider,
+    *,
+    weather_location_budget: int,
+) -> TripAnalysis:
+    """Run the whole analysis for one validated request.
+
+    Raises ``ProviderError`` when routing fails (no route, timeout, outage). A
+    weather failure does not raise: the result is returned with every risk Unknown
+    and a warning, because the routes themselves are still useful (spec v1.0 §10).
+    """
+    timer = _StageTimer()
+    warnings: list[TripWarning] = []
+
+    with timer.stage("routes"):
+        routes = routing.get_routes(
+            request.origin.position,
+            request.destination.position,
+            request.departure,
+            request.load_weight_lb,
+        )[:MAX_ROUTES]
+    if not routes:
+        # Providers raise NoRouteError themselves; an empty list must not slip through.
+        raise NoRouteError("No truck route was found between these places")
+    warnings += _route_warnings(routes)
+
+    with timer.stage("checkpoints_and_etas"):
+        plans = [_plan_route(route, index, request) for index, route in enumerate(routes)]
+
+    with timer.stage("weather_grid"):
+        grid = plan_weather_grid(
+            routes, [[c.position for c in p.checkpoints] for p in plans], weather_location_budget
+        )
+    warnings += [TripWarning(WarningCode.WEATHER_GRID, Severity.INFO, w) for w in grid.warnings]
+
+    with timer.stage("weather_fetch"):
+        forecasts, weather_failed = _fetch_forecasts(grid, plans, request.departure, weather)
+    if weather_failed:
+        warnings.append(
+            TripWarning(
+                WarningCode.WEATHER_UNAVAILABLE,
+                Severity.WARNING,
+                "Weather forecasts are unavailable right now, so every risk is Unknown. "
+                "Routes are shown without a weather comparison; try again later.",
+            )
+        )
+
+    with timer.stage("risk_and_ranking"):
+        checkpoint_results = [
+            _assess_checkpoints(plan, grid.checkpoint_cells[r], forecasts, request.load_weight_lb)
+            for r, plan in enumerate(plans)
+        ]
+        summaries = [
+            summarize_route([RiskSegment(c.checkpoint.segment_miles, c.risk.overall) for c in cps])
+            for cps in checkpoint_results
+        ]
+        ranking = rank_routes(
+            [
+                RouteCandidate(p.route.route_id, p.label, p.route.duration_seconds, s)
+                for p, s in zip(plans, summaries, strict=True)
+            ]
+        )
+    if not weather_failed:
+        warnings += _missing_forecast_warnings(checkpoint_results)
+    warnings += _safety_warnings(plans, summaries)
+
+    with timer.stage("corridor"):
+        corridor = build_corridor_heatmap(
+            grid, forecasts, request.departure, request.load_weight_lb
+        )
+
+    with timer.stage("display_lines"):
+        rank_of = {c.route_id: n for n, c in enumerate(ranking.ordered, start=1)}
+        results = tuple(
+            RouteResult(
+                route=plan.route,
+                label=plan.label,
+                rank=rank_of[plan.route.route_id],
+                eta_method=plan.eta_method,
+                arrival=plan.arrival,
+                exceeds_driving_limit=exceeds_driving_limit(plan.route),
+                display_line=simplify_line(plan.route.geometry.coordinates),
+                summary=summary,
+                checkpoints=checkpoints,
+                positions_by_hour=plan.positions_by_hour,
+            )
+            for plan, summary, checkpoints in zip(plans, summaries, checkpoint_results, strict=True)
+        )
+
+    best = ranking.recommended
+    logger.info(
+        "analyze_trip: %d routes, %d weather cells, %d checkpoints; %s",
+        len(routes),
+        len(grid.cells),
+        sum(len(p.checkpoints) for p in plans),
+        timer.summary(),
+    )
+    return TripAnalysis(
+        request=request,
+        routes=results,
+        recommendation=Recommendation(best.route_id, best.label, ranking.reason),
+        corridor=corridor,
+        warnings=tuple(warnings),
+    )
+
+
+def _plan_route(route: Route, index: int, request: TripRequest) -> _RoutePlan:
+    timeline = build_timeline(route)
+    checkpoints = place_checkpoints(route, request.checkpoint_interval_miles)
+    departure = request.departure
+    return _RoutePlan(
+        route=route,
+        label=f"Route {index + 1}",
+        eta_method=timeline.method,
+        checkpoints=checkpoints,
+        etas=tuple(
+            estimate_eta(timeline, departure, float(c.distance_from_start_miles))
+            for c in checkpoints
+        ),
+        arrival=estimate_eta(timeline, departure, route.distance_miles),
+        # Truck markers for the forecast slider (spec v1.1 §C): departure + h hours.
+        positions_by_hour=tuple(
+            truck_position_at(route, timeline, departure, departure + timedelta(hours=h))
+            for h in range(HEATMAP_HOURS + 1)
+        ),
+    )
+
+
+def _fetch_forecasts(
+    grid: WeatherGridPlan,
+    plans: Sequence[_RoutePlan],
+    departure: datetime,
+    weather: WeatherProvider,
+) -> tuple[list[HourlyForecast | None], bool]:
+    """One forecast (or ``None``) per planned cell, and whether the fetch failed outright."""
+    longest = max(p.route.duration_seconds for p in plans)
+    start, end = forecast_window(departure, longest)
+    try:
+        by_cell = weather.get_hourly(grid.cells, start, end)
+    except ProviderError as exc:
+        logger.warning("weather unavailable for the whole analysis: %s", exc)
+        return [None] * len(grid.cells), True
+    return [by_cell.get(cell) for cell in grid.cells], False
+
+
+def _assess_checkpoints(
+    plan: _RoutePlan,
+    cell_indexes: Sequence[int],
+    forecasts: Sequence[HourlyForecast | None],
+    load_weight_lb: float,
+) -> tuple[CheckpointResult, ...]:
+    results = []
+    for checkpoint, eta, cell in zip(plan.checkpoints, plan.etas, cell_indexes, strict=True):
+        forecast = forecasts[cell]
+        sample = _NO_WEATHER if forecast is None else sample_forecast(forecast, eta)
+        results.append(
+            CheckpointResult(checkpoint, eta, sample, assess_weather(sample, load_weight_lb))
+        )
+    return tuple(results)
+
+
+def _route_warnings(routes: Sequence[Route]) -> list[TripWarning]:
+    warnings = []
+    if len(routes) < MAX_ROUTES:
+        found = "1 route" if len(routes) == 1 else f"{len(routes)} routes"
+        warnings.append(
+            TripWarning(
+                WarningCode.FEWER_ROUTES,
+                Severity.WARNING,
+                f"The routing provider found only {found} for this trip; "
+                f"{MAX_ROUTES} were requested",
+            )
+        )
+    if any(route.source is RouteSource.DEV_FIXTURE for route in routes):
+        warnings.append(TripWarning(WarningCode.DEV_FIXTURE, Severity.WARNING, DEV_FIXTURE_WARNING))
+    return warnings
+
+
+def _missing_forecast_warnings(
+    checkpoint_results: Sequence[Sequence[CheckpointResult]],
+) -> list[TripWarning]:
+    unknown = sum(1 for cps in checkpoint_results for c in cps if c.risk.overall is None)
+    if unknown == 0:
+        return []
+    total = sum(len(cps) for cps in checkpoint_results)
+    return [
+        TripWarning(
+            WarningCode.MISSING_FORECAST,
+            Severity.WARNING,
+            f"{unknown} of {total} checkpoints have no forecast for their arrival time; "
+            "their miles are counted as Unknown, never as Low",
+        )
+    ]
+
+
+def _safety_warnings(
+    plans: Sequence[_RoutePlan], summaries: Sequence[RouteSummary]
+) -> list[TripWarning]:
+    warnings = []
+    if all(s.has_no_travel for s in summaries):
+        warnings.append(
+            TripWarning(
+                WarningCode.ALL_ROUTES_NO_TRAVEL,
+                Severity.DANGER,
+                f"Every route crosses {RiskLevel.NO_TRAVEL.label} conditions at the expected "
+                "arrival times. The ranking still follows the rules, but no route is safe "
+                "for this departure; consider a different departure time.",
+            )
+        )
+    long_routes = [p.label for p in plans if exceeds_driving_limit(p.route)]
+    if long_routes:
+        warnings.append(
+            TripWarning(
+                WarningCode.DRIVING_LIMIT,
+                Severity.INFO,
+                f"{', '.join(long_routes)} need more than 11 hours of driving. Arrival times "
+                "assume continuous driving, without the rest breaks drivers are required "
+                "to take.",
+            )
+        )
+    return warnings
+
+
+class _StageTimer:
+    """Wall-clock time per stage, logged once per analysis (spec v1.1 §I)."""
+
+    def __init__(self) -> None:
+        self._ms: dict[str, float] = {}
+
+    @contextmanager
+    def stage(self, name: str) -> Iterator[None]:
+        start = time.perf_counter()
+        try:
+            yield
+        finally:
+            self._ms[name] = (time.perf_counter() - start) * 1000
+
+    def summary(self) -> str:
+        total = sum(self._ms.values())
+        stages = ", ".join(f"{name}={ms:.0f}ms" for name, ms in self._ms.items())
+        return f"{stages}, total={total:.0f}ms"

@@ -6,7 +6,8 @@ Facts this adapter relies on, checked against the live API on 2026-12-07:
   ``mp/h`` and ``inch`` (snowfall too). Units are validated on every response, so a
   change upstream raises instead of being misread.
 * Per Open-Meteo's documentation, ``rain``, ``showers`` and ``snowfall`` are sums of
-  the preceding hour and ``wind_speed_10m`` is instantaneous.
+  the preceding hour, ``wind_speed_10m`` is instantaneous and ``wind_gusts_10m`` is
+  the maximum of the preceding hour (fetched for display only).
 * Several comma-separated coordinates return a list in request order; one returns
   an object. URLs with ~1,000 locations fail (HTTP 414), so requests are chunked.
 * ``start_hour``/``end_hour`` include both ends. Hours past the forecast horizon
@@ -32,13 +33,15 @@ from trips.providers.http import get_json
 
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 PROVIDER_NAME = "Open-Meteo"
-HOURLY_VARIABLES = ("wind_speed_10m", "rain", "showers", "snowfall")
+# wind_gusts_10m is for display only (spec v1.1 §F); the risk rules do not use it.
+HOURLY_VARIABLES = ("wind_speed_10m", "rain", "showers", "snowfall", "wind_gusts_10m")
 EXPECTED_UNITS = {
     "time": "iso8601",
     "wind_speed_10m": "mp/h",
     "rain": "inch",
     "showers": "inch",
     "snowfall": "inch",
+    "wind_gusts_10m": "mp/h",
 }
 MAX_LOCATIONS_PER_REQUEST = 200
 MAX_PARALLEL_REQUESTS = 4
@@ -183,6 +186,7 @@ def parse_location(raw: object, start: datetime, expected_times: list[str]) -> H
             rain_in_per_hr=series["rain"],
             showers_in_per_hr=series["showers"],
             snowfall_in_per_hr=series["snowfall"],
+            wind_gusts_mph=series["wind_gusts_10m"],
         )
     except DomainError as exc:
         raise BadResponseError(f"{PROVIDER_NAME} forecast is unusable: {exc}") from exc

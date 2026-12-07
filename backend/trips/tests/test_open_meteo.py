@@ -28,7 +28,7 @@ from trips.providers.weather.open_meteo import (
 )
 
 RECORDINGS = Path(__file__).parent / "fixtures" / "providers" / "open_meteo"
-START = datetime(2026, 12, 7, 14, tzinfo=UTC)  # first hour of the recordings
+START = datetime(2026, 12, 7, 15, tzinfo=UTC)  # first hour of the recordings
 END = START + timedelta(hours=50)  # last hour of the recordings (51 hours)
 CHICAGO = LatLon(41.9, -87.6)
 DENVER = LatLon(39.7, -105.0)
@@ -63,6 +63,7 @@ def _synthetic_location(params: Mapping[str, str]) -> dict[str, object]:
             "rain": "inch",
             "showers": "inch",
             "snowfall": "inch",
+            "wind_gusts_10m": "mp/h",
         },
         "hourly": {"time": times, **{name: [0.0] * hours for name in HOURLY_VARIABLES}},
     }
@@ -137,6 +138,7 @@ def test_recorded_multi_location_response_is_parsed_in_request_order() -> None:
         assert forecast.hour_count == 51
         assert list(forecast.wind_speed_mph) == raw["hourly"]["wind_speed_10m"]
         assert list(forecast.snowfall_in_per_hr) == raw["hourly"]["snowfall"]
+        assert list(forecast.wind_gusts_mph) == raw["hourly"]["wind_gusts_10m"]
 
 
 def test_request_asks_for_the_right_variables_units_and_window() -> None:
@@ -147,12 +149,12 @@ def test_request_asks_for_the_right_variables_units_and_window() -> None:
         {
             "latitude": "41.9,39.7",
             "longitude": "-87.6,-105.0",
-            "hourly": "wind_speed_10m,rain,showers,snowfall",
+            "hourly": "wind_speed_10m,rain,showers,snowfall,wind_gusts_10m",
             "wind_speed_unit": "mph",
             "precipitation_unit": "inch",
             "timezone": "GMT",
-            "start_hour": "2026-12-07T14:00",
-            "end_hour": "2026-12-09T16:00",
+            "start_hour": "2026-12-07T15:00",
+            "end_hour": "2026-12-09T17:00",
         }
     ]
 
@@ -179,7 +181,13 @@ def test_nulls_stay_unknown_and_are_never_zero() -> None:
 
 @pytest.mark.parametrize(
     ("variable", "unit"),
-    [("snowfall", "cm"), ("rain", "mm"), ("wind_speed_10m", "km/h"), ("time", "unixtime")],
+    [
+        ("snowfall", "cm"),
+        ("rain", "mm"),
+        ("wind_speed_10m", "km/h"),
+        ("wind_gusts_10m", "km/h"),
+        ("time", "unixtime"),
+    ],
 )
 def test_changed_units_raise_instead_of_being_misread(variable: str, unit: str) -> None:
     recording = _recording("open_meteo_chicago_51h")
@@ -255,7 +263,7 @@ def test_window_in_another_time_zone_is_converted_to_utc() -> None:
     session = FakeSession()
     chicago_time = START.astimezone(datetime.fromisoformat("2026-12-07T08:00-06:00").tzinfo)
     _provider(session).get_hourly([CHICAGO], chicago_time, END)
-    assert session.calls[0]["start_hour"] == "2026-12-07T14:00"
+    assert session.calls[0]["start_hour"] == "2026-12-07T15:00"
 
 
 # --- Forecast horizon ----------------------------------------------------------------------
@@ -274,7 +282,7 @@ def test_window_past_the_horizon_is_clamped_and_later_hours_are_unknown() -> Non
     forecast = _provider(session, now=now).get_hourly([CHICAGO], START, END)[CHICAGO]
 
     assert session.calls[0]["end_hour"] == "2026-12-07T23:00"
-    assert forecast is not None and forecast.hour_count == 10
+    assert forecast is not None and forecast.hour_count == 9  # 15:00-23:00
     late_eta = datetime(2026, 12, 8, 10, tzinfo=UTC)
     assert sample_forecast(forecast, late_eta).wind_speed_mph is None
     assert sample_forecast(forecast, late_eta).rain_in_per_hr is None

@@ -151,3 +151,40 @@ def test_forecast_validation(
     wind, rain, showers, snow = ((0.0,) * n for n in lengths)
     with pytest.raises(DomainError, match=message):
         HourlyForecast(first_hour, wind, rain, showers, snow)
+
+
+# --- Gusts (display only, DEV-20) --------------------------------------------------------
+
+
+def test_gusts_follow_the_preceding_hour_rule() -> None:
+    hours = range(12, 18)
+    base = _forecast()
+    forecast = HourlyForecast(
+        first_hour_utc=base.first_hour_utc,
+        wind_speed_mph=base.wind_speed_mph,
+        rain_in_per_hr=base.rain_in_per_hr,
+        showers_in_per_hr=base.showers_in_per_hr,
+        snowfall_in_per_hr=base.snowfall_in_per_hr,
+        wind_gusts_mph=tuple(h + 100.0 for h in hours),
+    )
+    # Gusts are the maximum of the hour ending at the stamp, like rain: 14:20 uses 15:00.
+    assert sample_forecast(forecast, _utc(14, 20)).wind_gusts_mph == 115.0
+    assert sample_forecast(forecast, _utc(14, 0)).wind_gusts_mph == 114.0
+    assert sample_forecast(forecast, _utc(20)).wind_gusts_mph is None  # past the forecast
+
+
+def test_gusts_are_unknown_when_not_fetched() -> None:
+    assert sample_forecast(_forecast(), _utc(14, 20)).wind_gusts_mph is None
+
+
+def test_gusts_series_must_match_the_other_series() -> None:
+    base = _forecast()
+    with pytest.raises(DomainError, match="gusts"):
+        HourlyForecast(
+            first_hour_utc=base.first_hour_utc,
+            wind_speed_mph=base.wind_speed_mph,
+            rain_in_per_hr=base.rain_in_per_hr,
+            showers_in_per_hr=base.showers_in_per_hr,
+            snowfall_in_per_hr=base.snowfall_in_per_hr,
+            wind_gusts_mph=(1.0,),
+        )
