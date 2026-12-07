@@ -1,0 +1,5 @@
+# Normalize line endings: LF in the repository and in working trees on every OS.
+* text=auto eol=lf
+
+# Recorded provider responses (test fixtures) are binary.
+*.gz binary
