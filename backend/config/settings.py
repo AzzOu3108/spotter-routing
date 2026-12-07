@@ -114,7 +114,19 @@ CACHES = {
 
 # --- External providers ---------------------------------------------------------------
 
+# Routing and geocoding provider. "fixture" replays recorded dev data (spec v1.0 §16).
+ROUTING_PROVIDERS = ("tomtom", "fixture")
 ROUTING_PROVIDER = env_str(ENV, "ROUTING_PROVIDER", default="fixture")
+if ROUTING_PROVIDER not in ROUTING_PROVIDERS:
+    raise ImproperlyConfigured(
+        f"ROUTING_PROVIDER must be one of {', '.join(ROUTING_PROVIDERS)}; got {ROUTING_PROVIDER!r}"
+    )
+if ROUTING_PROVIDER == "fixture" and not DEBUG:
+    # A labelled dev fixture must never reach production by accident.
+    raise ImproperlyConfigured(
+        "ROUTING_PROVIDER=fixture is for local development only and needs DJANGO_DEBUG=true. "
+        "Set ROUTING_PROVIDER=tomtom in production."
+    )
 ROUTING_API_KEY = env_str(ENV, "ROUTING_API_KEY")
 
 # Max unique weather grid cells requested per analysis (checkpoints + corridor).

@@ -1,0 +1,42 @@
+"""Builds the configured providers from settings (``ROUTING_PROVIDER``).
+
+Services get their providers from these functions and depend only on the interfaces
+in ``routing/base.py`` and ``geocoding/base.py``, never on a concrete adapter.
+"""
+
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
+
+from trips.providers.geocoding.base import GeocodingProvider
+from trips.providers.geocoding.fixture import FixtureGeocodingProvider
+from trips.providers.routing.base import RoutingProvider
+from trips.providers.routing.fixture import FixtureRoutingProvider
+
+FIXTURE = "fixture"
+
+
+def get_routing_provider() -> RoutingProvider:
+    if _provider_name() == FIXTURE:
+        return FixtureRoutingProvider()
+    raise _not_available("routing")
+
+
+def get_geocoding_provider() -> GeocodingProvider:
+    if _provider_name() == FIXTURE:
+        return FixtureGeocodingProvider()
+    raise _not_available("geocoding")
+
+
+def _provider_name() -> str:
+    name = str(settings.ROUTING_PROVIDER)
+    # Settings already refuse this at startup; checked again in case settings change
+    # at runtime (for example a test override), so a fixture never serves with DEBUG off.
+    if name == FIXTURE and not settings.DEBUG:
+        raise ImproperlyConfigured("The dev fixture provider cannot be used with DEBUG off")
+    return name
+
+
+def _not_available(kind: str) -> ImproperlyConfigured:
+    return ImproperlyConfigured(
+        f"No {kind} adapter for ROUTING_PROVIDER={settings.ROUTING_PROVIDER!r} yet"
+    )
