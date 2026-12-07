@@ -70,6 +70,25 @@ scripts/      The API type generator and its drift test
   the stages ("Finding routes…", "Fetching forecasts…", "Scoring risk…") are timed on the
   client and are only an estimate.
 
+## Route results
+
+- **Recommendation.** The banner names the recommended route and repeats the backend's
+  reason word for word. If every route has No Travel miles, the banner turns red and says
+  there is no safe route for this departure.
+- **Warnings.** The backend's warnings, in its own words, most serious first, with the
+  severity written out (Danger, Warning, Note). The frontend never writes its own.
+- **Route cards.** One per route, best first by the backend's `rank`, in the same colour
+  as on the map. Each card shows distance, travel time, No Travel, Severe and High miles,
+  average risk and forecast coverage, as the API sends them (already rounded to 0.1,
+  never rounded again). Badges: Recommended, Unsafe: No Travel segments, Incomplete
+  forecast, Via-point alternative, DEV FIXTURE. Clicking a card selects the route on the
+  map. Travel time reads like the backend's reason ("17 h 6 min").
+- **How ranking works.** An expandable list of the ranking rules, with No Travel first
+  marked as an implementation decision.
+- **States.** Before the first analysis, a short hint. While analyzing and on failure,
+  the form shows the progress and the error. A new result scrolls into view, and screen
+  readers hear "N route options compared. Recommended: Route X."
+
 ## Map and checkpoints
 
 - **One map.** `MapView` creates the MapLibre map once and keeps it. Each analysis sets

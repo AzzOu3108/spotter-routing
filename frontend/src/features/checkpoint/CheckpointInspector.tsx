@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useEffect, useRef } from 'react'
 import { RISK_STYLES, riskText } from '../map/risk'
 import type { Checkpoint, RiskLabel, Route } from '../../types/api'
-import { formatEta, formatHour, formatMiles, formatRate, formatSpeed } from './format'
+import { formatEta, formatHour, formatMiles, formatRate, formatSpeed } from '../../lib/format'
 
 interface CheckpointInspectorProps {
   route: Route | null

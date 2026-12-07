@@ -146,4 +146,34 @@ describe('App', () => {
     expect(theMap().getLayer(LAYER.selectedRing)?.filter).toEqual(['==', ['get', 'checkpoint_id'], 'route_1_cp_001'])
     expect(theMap().callsOf('setData')).toHaveLength(2)
   })
+
+  it('shows the ranked route cards, and a clicked card selects its route on the map', async () => {
+    healthy()
+    const user = userEvent.setup()
+    render(<App />)
+    act(() => theMap().emit('style.load'))
+    expect(screen.getByText(/Pick an origin and a destination/)).toBeVisible()
+
+    await user.type(screen.getByRole('combobox', { name: 'Origin' }), 'Denv')
+    await screen.findByRole('option')
+    await user.keyboard('{ArrowDown}{Enter}')
+    await user.type(screen.getByRole('combobox', { name: 'Destination' }), 'Chic')
+    await screen.findByRole('option')
+    await user.keyboard('{ArrowDown}{Enter}')
+    await user.type(screen.getByLabelText('Load weight'), '35000')
+    await user.click(screen.getByRole('button', { name: 'Compare routes' }))
+
+    expect(await screen.findByRole('region', { name: 'Recommended: Route 1' })).toBeVisible()
+    expect(screen.queryByText(/Pick an origin and a destination/)).not.toBeInTheDocument()
+    const routeCard = (label: string) => screen.getByRole('button', { name: label })
+    expect(routeCard('Route 1')).toHaveAttribute('aria-pressed', 'true')
+
+    const setDataBefore = theMap().callsOf('setData').length
+    await user.click(routeCard('Route 2'))
+
+    expect(routeCard('Route 2')).toHaveAttribute('aria-pressed', 'true')
+    expect(routeCard('Route 1')).toHaveAttribute('aria-pressed', 'false')
+    expect(theMap().getLayer(LAYER.checkpoint)?.filter).toEqual(['==', ['get', 'route_id'], 'route_2'])
+    expect(theMap().callsOf('setData')).toHaveLength(setDataBefore) // restyled, no new data
+  })
 })

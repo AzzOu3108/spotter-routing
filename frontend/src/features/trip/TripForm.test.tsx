@@ -6,8 +6,16 @@ import { CHICAGO, DENVER, PHOENIX } from '../../test/places'
 import { TripPanel } from './TripPanel'
 import { useAnalysis } from './useAnalysis'
 
+/** The panel with a stand-in for the results: these tests cover the form, not the cards. */
 function Panel() {
-  return <TripPanel analysis={useAnalysis()} />
+  const analysis = useAnalysis()
+  return (
+    <TripPanel analysis={analysis}>
+      {analysis.state.status === 'success' && (
+        <section aria-label="Analysis result">Recommended: {analysis.state.result.recommendation.label}</section>
+      )}
+    </TripPanel>
+  )
 }
 
 const RESULT = {
@@ -99,8 +107,7 @@ describe('TripForm', () => {
 
     answer.resolve(jsonResponse(200, RESULT))
     const result = await screen.findByRole('region', { name: 'Analysis result' })
-    expect(result).toHaveTextContent('3 route options compared. Recommended: Route 2.')
-    expect(result).toHaveTextContent('Fewest miles in high-risk weather.')
+    expect(result).toHaveTextContent('Recommended: Route 2')
     expect(screen.queryByRole('status', { name: 'Analysis progress' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Compare routes' })).toBeEnabled()
   })
