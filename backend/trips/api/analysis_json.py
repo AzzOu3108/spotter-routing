@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 from trips.domain.eta import TruckPosition
+from trips.domain.forecast_hour import hour_for_hourly_total, hour_for_instantaneous
 from trips.domain.models import LatLon, WeatherSample
 from trips.domain.ranking import RouteSummary
 from trips.domain.risk import RiskAssessment, risk_label
@@ -108,6 +109,12 @@ def _checkpoint(result: CheckpointResult) -> dict[str, Any]:
         "latitude": checkpoint.position.lat,
         "longitude": checkpoint.position.lon,
         "eta": _time(result.eta),
+        # The forecast hours the values were read from, so the UI can show them
+        # without repeating the selection rule (trips/domain/forecast_hour.py).
+        "forecast_hours": {
+            "wind": _utc(hour_for_instantaneous(result.eta)),
+            "totals": _utc(hour_for_hourly_total(result.eta)),
+        },
         "weather": _weather(result.weather),
         "risk": _risk(result.risk),
     }
