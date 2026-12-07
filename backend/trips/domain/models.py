@@ -121,6 +121,20 @@ class Checkpoint:
     segment_miles: Decimal
     is_endpoint: bool
 
+    def __post_init__(self) -> None:
+        if self.sequence < 0:
+            raise DomainError(f"checkpoint sequence must be >= 0, got {self.sequence}")
+        if not self.checkpoint_id:
+            raise DomainError("checkpoint_id must not be empty")
+        if not (self.distance_from_start_miles.is_finite() and self.distance_from_start_miles >= 0):
+            raise DomainError(
+                f"checkpoint distance must be >= 0, got {self.distance_from_start_miles}"
+            )
+        if not (self.segment_miles.is_finite() and self.segment_miles >= 0):
+            raise DomainError(f"checkpoint segment_miles must be >= 0, got {self.segment_miles}")
+        if not (math.isfinite(self.route_pct) and 0.0 <= self.route_pct <= 100.0):
+            raise DomainError(f"checkpoint route_pct must be within [0, 100], got {self.route_pct}")
+
 
 @dataclass(frozen=True, slots=True)
 class WeatherSample:
