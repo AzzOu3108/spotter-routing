@@ -45,6 +45,12 @@ Things to know about the response:
 * Coordinates are `[lon, lat]`.
 * `null` means unknown and is never zero. A risk is `"Unknown"` when there is no forecast for it.
 * `routes` are listed in the provider's order. `rank` 1 is the recommended route.
+* If the routing provider returns fewer than 3 routes, the backend asks it again through a via-point beside the fastest route, once on each side. A new route is added only if all of these hold:
+  * it is at most 1.5× the length of the fastest route;
+  * less than 80% of it runs along a route already shown;
+  * it stays in the US.
+
+  Added routes have `source: "via_point_alternative"`. If fewer than 3 routes remain, a `fewer_routes` warning says "Only N route options available".
 * `geometry` is simplified for the map (at most 1,500 points). All calculations use the full route.
 * `positions_by_hour[h]` is the truck's position at departure + `h` hours, for the forecast slider.
 * `corridor.risk_score[point][hour]` is a risk score from 0 to 4, or `null`. `corridor.hours[0]` is the departure hour in UTC.

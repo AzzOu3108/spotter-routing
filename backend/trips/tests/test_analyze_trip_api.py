@@ -5,6 +5,7 @@ Weather comes from fakes, so the tests never call a live API and every forecast
 value is known. Every 200 response is checked against the shared JSON Schema.
 """
 
+import gzip
 import json
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -19,7 +20,8 @@ import pytest
 from django.core.cache import caches
 from rest_framework.test import APIClient
 
-from trips.domain.models import HourlyForecast, LatLon, Route
+from trips.domain.geo import build_route_geometry, haversine_miles
+from trips.domain.models import HourlyForecast, LatLon, Route, RouteSource
 from trips.domain.ranking import rank_routes
 from trips.providers.errors import (
     BadResponseError,
@@ -28,7 +30,8 @@ from trips.providers.errors import (
     ProviderUnavailableError,
 )
 from trips.providers.routing.base import DEV_FIXTURE_WARNING
-from trips.providers.routing.fixture import FixtureRoutingProvider
+from trips.providers.routing.fixture import FIXTURE_DIR, FixtureRoutingProvider
+from trips.providers.routing.tomtom_parser import parse_routes
 from trips.providers.weather.open_meteo import HOURLY_VARIABLES, OpenMeteoWeatherProvider
 
 URL = "/api/trips/analyze/"
@@ -339,7 +342,77 @@ def test_fewer_than_three_routes_is_a_result_with_a_warning(
     assert data["recommendation"]["reason"] == "Only one route available"
     warning = _warning(data, "fewer_routes")
     assert warning["severity"] == "warning"
-    assert "only 1 route" in warning["message"]
+    # The dev fixture has no via-point routes, so the search finds nothing more.
+    assert warning["message"] == (
+        "Only 1 route option available; no other distinct truck route was found"
+    )
+
+
+class ViaReplayRouting:
+    """The fixture's fastest route only, and the recorded TomTom via-point routes."""
+
+    def __init__(self) -> None:
+        self.via_calls = 0
+
+    def get_routes(
+        self,
+        origin: LatLon,
+        destination: LatLon,
+        departure_utc: datetime,
+        load_weight_lb: float,
+        via: LatLon | None = None,
+    ) -> list[Route]:
+        if via is None:
+            return FixtureRoutingProvider().get_routes(
+                origin, destination, departure_utc, load_weight_lb
+            )[:1]
+        self.via_calls += 1
+        side = "left" if via.lat < 40.9 else "right"  # south or north of the midpoint
+        name = f"tomtom_chi_den_via_{side}_150.json.gz"
+        with gzip.open(FIXTURE_DIR / name, "rt", encoding="utf-8") as recording:
+            return parse_routes(json.load(recording), RouteSource.VIA_POINT_ALTERNATIVE)
+
+
+def test_via_point_routes_complete_the_three_options(
+    client: APIClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    routing = ViaReplayRouting()
+    _use_routing(monkeypatch, routing)
+    data = _analyze(client, monkeypatch)
+
+    assert [(r["route_id"], r["source"]) for r in data["routes"]] == [
+        ("route_1", "dev_fixture"),
+        ("route_2", "via_point_alternative"),
+        ("route_3", "via_point_alternative"),
+    ]
+    assert routing.via_calls == 2
+    assert "fewer_routes" not in _codes(data)
+    assert [len(r["checkpoints"]) for r in data["routes"]] == [42, 49, 53]
+
+
+def test_a_short_trip_skips_the_alternative_search_and_says_so(
+    client: APIClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = LatLon(CHICAGO["lat"], CHICAGO["lon"])
+    end = LatLon(41.98, -87.6298)  # about 7 miles north
+    miles = haversine_miles(start, end)
+    short = Route(
+        "route_1", build_route_geometry([start, end], miles), miles, 900, RouteSource.PROVIDER
+    )
+
+    class OneShortRoute:
+        def get_routes(self, *args: object, **kwargs: object) -> list[Route]:
+            return [short]
+
+    _use_routing(monkeypatch, OneShortRoute())
+    data = _analyze(
+        client, monkeypatch, destination={"label": "Evanston", "lat": 41.98, "lon": -87.6298}
+    )
+
+    assert len(data["routes"]) == 1
+    assert _warning(data, "fewer_routes")["message"] == (
+        "Only 1 route option available; the trip is too short to search for alternative routes"
+    )
 
 
 def test_weather_outage_returns_routes_with_every_risk_unknown(
