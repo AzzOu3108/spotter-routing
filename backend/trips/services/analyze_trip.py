@@ -57,6 +57,7 @@ from trips.domain.simplify import simplify_line
 from trips.providers.errors import NoRouteError, ProviderError
 from trips.providers.routing.base import DEV_FIXTURE_WARNING, RoutingProvider
 from trips.providers.weather.base import WeatherProvider
+from trips.services.route_alternatives import TripLeg, add_via_point_alternatives
 
 logger = logging.getLogger(__name__)
 
@@ -194,7 +195,19 @@ def analyze_trip(
     if not routes:
         # Providers raise NoRouteError themselves; an empty list must not slip through.
         raise NoRouteError("No truck route was found between these places")
-    warnings += _route_warnings(routes)
+
+    if len(routes) < MAX_ROUTES:
+        with timer.stage("alternatives"):
+            leg = TripLeg(
+                request.origin.position,
+                request.destination.position,
+                request.departure,
+                request.load_weight_lb,
+            )
+            options = add_via_point_alternatives(routes, leg, routing, MAX_ROUTES)
+        routes = list(options.routes)
+        warnings += _fewer_routes_warnings(len(routes), options.too_short)
+    warnings += _source_warnings(routes)
 
     with timer.stage("checkpoints_and_etas"):
         plans = [_plan_route(route, index, request) for index, route in enumerate(routes)]
@@ -331,21 +344,27 @@ def _assess_checkpoints(
     return tuple(results)
 
 
-def _route_warnings(routes: Sequence[Route]) -> list[TripWarning]:
-    warnings = []
-    if len(routes) < MAX_ROUTES:
-        found = "1 route" if len(routes) == 1 else f"{len(routes)} routes"
-        warnings.append(
-            TripWarning(
-                WarningCode.FEWER_ROUTES,
-                Severity.WARNING,
-                f"The routing provider found only {found} for this trip; "
-                f"{MAX_ROUTES} were requested",
-            )
+def _fewer_routes_warnings(count: int, too_short: bool) -> list[TripWarning]:
+    """Spec v1.1 §A: say how many routes there are, never pad the list."""
+    if count >= MAX_ROUTES:
+        return []
+    options = "1 route option" if count == 1 else f"{count} route options"
+    reason = (
+        "the trip is too short to search for alternative routes"
+        if too_short
+        else "no other distinct truck route was found"
+    )
+    return [
+        TripWarning(
+            WarningCode.FEWER_ROUTES, Severity.WARNING, f"Only {options} available; {reason}"
         )
+    ]
+
+
+def _source_warnings(routes: Sequence[Route]) -> list[TripWarning]:
     if any(route.source is RouteSource.DEV_FIXTURE for route in routes):
-        warnings.append(TripWarning(WarningCode.DEV_FIXTURE, Severity.WARNING, DEV_FIXTURE_WARNING))
-    return warnings
+        return [TripWarning(WarningCode.DEV_FIXTURE, Severity.WARNING, DEV_FIXTURE_WARNING)]
+    return []
 
 
 def _missing_forecast_warnings(
