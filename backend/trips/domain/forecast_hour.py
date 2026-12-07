@@ -54,6 +54,12 @@ def sample_forecast(forecast: HourlyForecast, eta: datetime) -> WeatherSample:
         snowfall_in_per_hr=(
             None if total_index is None else forecast.snowfall_in_per_hr[total_index]
         ),
+        # Gusts are a maximum over the preceding hour, so they follow the rain rule.
+        wind_gusts_mph=(
+            None
+            if total_index is None or not forecast.wind_gusts_mph
+            else forecast.wind_gusts_mph[total_index]
+        ),
     )
 
 

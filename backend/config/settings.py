@@ -100,6 +100,8 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
     "UNAUTHENTICATED_USER": None,
+    # Every error, DRF's own included, uses one JSON format (trips/api/errors.py).
+    "EXCEPTION_HANDLER": "trips.api.errors.api_exception_handler",
 }
 
 # --- Cache ------------------------------------------------------------------------------

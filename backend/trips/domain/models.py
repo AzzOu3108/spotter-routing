@@ -172,6 +172,8 @@ class WeatherSample:
     rain_in_per_hr: float | None
     showers_in_per_hr: float | None
     snowfall_in_per_hr: float | None
+    # Display only (spec v1.1 §F): gusts are not part of the assessment's risk rules.
+    wind_gusts_mph: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,8 +182,10 @@ class HourlyForecast:
 
     Entry ``i`` of every series is stamped ``first_hour_utc + i hours``. Wind is the
     value at that moment; rain, showers and snowfall are totals for the hour ending
-    at the stamp (Open-Meteo's "preceding hour sum"), i.e. inches per hour. ``None``
-    means the provider has no value for that hour.
+    at the stamp (Open-Meteo's "preceding hour sum"), i.e. inches per hour. Gusts
+    are the maximum over the hour ending at the stamp and are for display only; an
+    empty gusts series means they were not fetched. ``None`` means the provider has
+    no value for that hour.
     """
 
     first_hour_utc: datetime
@@ -189,6 +193,7 @@ class HourlyForecast:
     rain_in_per_hr: tuple[float | None, ...]
     showers_in_per_hr: tuple[float | None, ...]
     snowfall_in_per_hr: tuple[float | None, ...]
+    wind_gusts_mph: tuple[float | None, ...] = ()
 
     def __post_init__(self) -> None:
         start = self.first_hour_utc
@@ -204,6 +209,8 @@ class HourlyForecast:
         }
         if len(lengths) != 1 or 0 in lengths:
             raise DomainError("forecast series must be non-empty and of equal length")
+        if self.wind_gusts_mph and len(self.wind_gusts_mph) != len(self.wind_speed_mph):
+            raise DomainError("forecast gusts must be empty or as long as the other series")
 
     @property
     def hour_count(self) -> int:
