@@ -188,6 +188,7 @@
         "latitude",
         "longitude",
         "eta",
+        "forecast_hours",
         "weather",
         "risk"
       ],
@@ -201,6 +202,16 @@
         "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
         "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
         "eta": { "$ref": "#/$defs/OffsetDateTime" },
+        "forecast_hours": {
+          "description": "The forecast hours the weather values were read from. wind: the hour nearest the ETA (half past rounds up). totals (rain, snow, gusts): the hour that closes the ETA's hour, because an hourly total stamped T covers T-1h to T.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["wind", "totals"],
+          "properties": {
+            "wind": { "$ref": "#/$defs/UtcDateTime" },
+            "totals": { "$ref": "#/$defs/UtcDateTime" }
+          }
+        },
         "weather": {
           "description": "Values at the ETA's forecast hour. rain_in_hr is rain + showers. Gusts are for display only.",
           "type": "object",

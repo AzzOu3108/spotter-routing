@@ -7,6 +7,7 @@ value is known. Every 200 response is checked against the shared JSON Schema.
 
 import gzip
 import json
+import math
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
@@ -285,6 +286,13 @@ def test_eta_selects_the_forecast_hour_for_each_checkpoint(
         hours = (eta - departure).total_seconds() / 3600
         # Wind is instantaneous: the nearest hour (half past rounds up).
         assert checkpoint["weather"]["wind_mph"] == int(hours + 0.5)
+        # The response names the hours it read: wind the nearest, totals the closing one.
+        wind_hour = departure + timedelta(hours=int(hours + 0.5))
+        totals_hour = departure + timedelta(hours=math.ceil(hours))
+        assert checkpoint["forecast_hours"] == {
+            "wind": wind_hour.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "totals": totals_hour.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
 
 
 def test_ranking_and_reason_come_from_the_domain(

@@ -52,6 +52,7 @@ Things to know about the response:
 
   Added routes have `source: "via_point_alternative"`. If fewer than 3 routes remain, a `fewer_routes` warning says "Only N route options available".
 * `geometry` is simplified for the map (at most 1,500 points). All calculations use the full route.
+* Each checkpoint's `forecast_hours` names the UTC hours its weather was read from: `wind` is the hour nearest the ETA (half past rounds up); `totals` (rain, snow, gusts) is the hour that closes the ETA's hour, because an hourly total stamped T covers T−1h to T.
 * `positions_by_hour[h]` is the truck's position at departure + `h` hours, for the forecast slider.
 * `corridor.risk_score[point][hour]` is a risk score from 0 to 4, or `null`. `corridor.hours[0]` is the departure hour in UTC.
 * `warnings[]` items are `{code, severity, message}`. `severity` is `info`, `warning` or `danger`.
