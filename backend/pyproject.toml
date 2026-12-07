@@ -26,8 +26,8 @@ ignore = []
 
 [tool.mypy]
 python_version = "3.13"
-# Strict typing for the business logic and provider adapters (spec v1.0 §3).
-files = ["trips/domain", "trips/providers", "config/env.py"]
+# Strict typing for the business logic, use cases and provider adapters (spec v1.0 §3).
+files = ["trips/domain", "trips/providers", "trips/services", "config/env.py"]
 strict = true
 
 [[tool.mypy.overrides]]
