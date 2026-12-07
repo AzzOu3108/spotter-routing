@@ -10,7 +10,7 @@ import functools
 import logging
 import math
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from urllib.parse import urlsplit
 
 import requests
@@ -41,9 +41,10 @@ def shared_session() -> requests.Session:
 def get_json(
     session: requests.Session,
     url: str,
-    params: Mapping[str, str],
+    params: Mapping[str, str] | Sequence[tuple[str, str]],
     *,
     provider: str,
+    endpoint: str | None = None,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     retries: int = 1,
     backoff_seconds: float = DEFAULT_BACKOFF_SECONDS,
@@ -54,23 +55,27 @@ def get_json(
     waiting ``backoff_seconds`` (or the provider's ``Retry-After``, capped at
     5 s) between attempts. Timeouts are not retried: the analysis has a time budget.
 
+    ``params`` may repeat a name (a list of pairs). ``endpoint`` replaces the URL
+    path in logs, for paths that carry user input (a geocoding query, for example).
+
     Raises ``RateLimitedError``, ``ProviderUnavailableError``,
-    ``ProviderTimeoutError`` or ``BadResponseError``.
+    ``ProviderTimeoutError`` or ``BadResponseError`` (which carries the status
+    and the provider's parsed error body for other 4xx answers).
     """
     if retries < 0:
         raise ValueError(f"retries must be >= 0, got {retries}")
-    path = urlsplit(url).path
+    path = endpoint or urlsplit(url).path
     for attempt in range(retries + 1):
         started = time.perf_counter()
         try:
             response = session.get(url, params=params, timeout=timeout_seconds)
         except requests.Timeout:
             logger.warning("%s GET %s timed out after %.0f s", provider, path, timeout_seconds)
-            # "from None": the requests exception text contains the full URL.
-            raise ProviderTimeoutError(f"{provider} did not answer in time") from None
+            error: Exception = ProviderTimeoutError(f"{provider} did not answer in time")
+            break  # not retried
         except requests.RequestException as exc:
             logger.warning("%s GET %s failed: %s", provider, path, type(exc).__name__)
-            error: Exception = ProviderUnavailableError(f"{provider} could not be reached")
+            error = ProviderUnavailableError(f"{provider} could not be reached")
             wait = backoff_seconds
         else:
             elapsed_ms = (time.perf_counter() - started) * 1000
@@ -84,11 +89,17 @@ def get_json(
                 wait = backoff_seconds
             elif status >= 400:
                 logger.warning("%s rejected a request (HTTP %s)", provider, status)
-                raise BadResponseError(f"{provider} rejected the request (HTTP {status})")
+                raise BadResponseError(
+                    f"{provider} rejected the request (HTTP {status})",
+                    status_code=status,
+                    body=_error_body(response),
+                )
             else:
                 return _decode(response, provider)
         if attempt < retries:
             time.sleep(wait)
+    # Raised outside the except blocks on purpose: the requests exception (whose text
+    # contains the full URL, possibly with an API key) must not be chained to it.
     raise error
 
 
@@ -97,6 +108,15 @@ def _decode(response: requests.Response, provider: str) -> object:
         body: object = response.json()
     except ValueError:
         raise BadResponseError(f"{provider} sent a response that is not JSON") from None
+    return body
+
+
+def _error_body(response: requests.Response) -> object:
+    """The provider's JSON error body, or ``None`` if it has none."""
+    try:
+        body: object = response.json()
+    except ValueError:
+        return None
     return body
 
 

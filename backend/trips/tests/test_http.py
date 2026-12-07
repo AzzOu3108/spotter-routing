@@ -118,7 +118,7 @@ def test_timeout_is_not_retried_and_hides_the_url(sleeps: list[float]) -> None:
     with pytest.raises(ProviderTimeoutError, match="did not answer in time") as caught:
         _get(session)
     assert len(session.calls) == 1
-    assert caught.value.__cause__ is None and caught.value.__suppress_context__
+    assert caught.value.__cause__ is None and caught.value.__context__ is None
 
 
 @pytest.mark.parametrize("status", [400, 403, 404, 414])
@@ -127,6 +127,40 @@ def test_client_errors_are_not_retried(status: int, sleeps: list[float]) -> None
     with pytest.raises(BadResponseError, match=f"HTTP {status}"):
         _get(session)
     assert len(session.calls) == 1
+
+
+def test_client_errors_carry_the_status_and_the_parsed_error_body(sleeps: list[float]) -> None:
+    session = FakeSession(FakeResponse(400, {"detailedError": {"code": "NO_ROUTE_FOUND"}}))
+    with pytest.raises(BadResponseError) as caught:
+        _get(session)
+    assert caught.value.status_code == 400
+    assert caught.value.body == {"detailedError": {"code": "NO_ROUTE_FOUND"}}
+
+
+def test_client_error_without_a_json_body_has_no_body(sleeps: list[float]) -> None:
+    session = FakeSession(FakeResponse(404, ValueError("not json")))
+    with pytest.raises(BadResponseError) as caught:
+        _get(session)
+    assert (caught.value.status_code, caught.value.body) == (404, None)
+
+
+def test_repeated_parameters_are_passed_as_pairs(sleeps: list[float]) -> None:
+    session = FakeSession(FakeResponse(200, {}))
+    pairs = [("rep", "a"), ("rep", "b")]
+    get_json(session, URL, pairs, provider="TestProvider")  # type: ignore[arg-type]
+    assert session.calls[0][1] == pairs
+
+
+def test_endpoint_replaces_the_path_in_logs(
+    sleeps: list[float], caplog: pytest.LogCaptureFixture
+) -> None:
+    session = FakeSession(FakeResponse(200, {}))
+    with caplog.at_level(logging.INFO, logger="trips.providers.http"):
+        get_json(  # type: ignore[arg-type]
+            session, URL + "/private-user-text.json", {}, provider="P", endpoint="/geocode"
+        )
+    assert "P GET /geocode -> 200" in caplog.text
+    assert "private-user-text" not in caplog.text
 
 
 def test_body_that_is_not_json_is_a_bad_response(sleeps: list[float]) -> None:

@@ -128,6 +128,10 @@ if ROUTING_PROVIDER == "fixture" and not DEBUG:
         "Set ROUTING_PROVIDER=tomtom in production."
     )
 ROUTING_API_KEY = env_str(ENV, "ROUTING_API_KEY")
+if ROUTING_PROVIDER == "tomtom" and not ROUTING_API_KEY:
+    raise ImproperlyConfigured(
+        "ROUTING_API_KEY must be set when ROUTING_PROVIDER=tomtom. See backend/.env.example."
+    )
 
 # Max unique weather grid cells requested per analysis (checkpoints + corridor).
 # Open-Meteo counts each location as at least one call (measured 2026-12-07).

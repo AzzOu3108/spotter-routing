@@ -25,4 +25,13 @@ class ProviderUnavailableError(ProviderError):
 
 
 class BadResponseError(ProviderError):
-    """The provider rejected the request (other HTTP 4xx) or sent an unusable body."""
+    """The provider rejected the request (other HTTP 4xx) or sent an unusable body.
+
+    ``status_code`` and ``body`` (the provider's parsed JSON error, if any) let an
+    adapter recognise provider-specific errors, such as "no route found".
+    """
+
+    def __init__(self, message: str, *, status_code: int | None = None, body: object = None):
+        super().__init__(message)
+        self.status_code = status_code
+        self.body = body
