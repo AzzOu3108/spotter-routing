@@ -1,0 +1,179 @@
+"""Core domain types for weather-aware route analysis.
+
+All types are immutable and carry their unit in the field name (``_miles``,
+``_seconds``, ``_mph``, ``_in_per_hr``) so a value can never be read in the wrong unit.
+Construction validates the invariants every later calculation relies on.
+"""
+
+import math
+from dataclasses import dataclass
+from decimal import Decimal
+from enum import IntEnum, StrEnum
+from itertools import pairwise
+
+from trips.domain.errors import DomainError
+
+
+@dataclass(frozen=True, slots=True)
+class LatLon:
+    """A WGS84 position in decimal degrees."""
+
+    lat: float
+    lon: float
+
+    def __post_init__(self) -> None:
+        if not (math.isfinite(self.lat) and -90.0 <= self.lat <= 90.0):
+            raise DomainError(f"latitude must be within [-90, 90], got {self.lat}")
+        if not (math.isfinite(self.lon) and -180.0 <= self.lon <= 180.0):
+            raise DomainError(f"longitude must be within [-180, 180], got {self.lon}")
+
+
+@dataclass(frozen=True, slots=True)
+class RouteGeometry:
+    """A route's road shape with the distance from the start to every vertex.
+
+    ``cumulative_miles[i]`` is the distance along the road from the first vertex to
+    ``coordinates[i]``. Build instances with ``trips.domain.geo.build_route_geometry``,
+    which measures the polyline and scales it to the provider's reported distance.
+    """
+
+    coordinates: tuple[LatLon, ...]
+    cumulative_miles: tuple[float, ...]
+
+    def __post_init__(self) -> None:
+        if len(self.coordinates) < 2:
+            raise DomainError("route geometry needs at least 2 points")
+        if len(self.cumulative_miles) != len(self.coordinates):
+            raise DomainError("route geometry needs one cumulative distance per point")
+        if self.cumulative_miles[0] != 0.0:
+            raise DomainError("route geometry cumulative distances must start at 0")
+        if any(b < a for a, b in pairwise(self.cumulative_miles)):
+            raise DomainError("route geometry cumulative distances must never decrease")
+        if not (math.isfinite(self.total_miles) and self.total_miles > 0.0):
+            raise DomainError("route geometry must have a positive, finite length")
+
+    @property
+    def total_miles(self) -> float:
+        return self.cumulative_miles[-1]
+
+
+class RouteSource(StrEnum):
+    """Where a route came from (spec v1.0 §4)."""
+
+    PROVIDER = "provider"
+    VIA_POINT_ALTERNATIVE = "via_point_alternative"
+
+
+@dataclass(frozen=True, slots=True)
+class RouteSection:
+    """A consecutive stretch of a route with its own driving time (used for ETAs)."""
+
+    distance_miles: float
+    duration_seconds: float
+
+    def __post_init__(self) -> None:
+        _require_non_negative("section distance_miles", self.distance_miles)
+        _require_non_negative("section duration_seconds", self.duration_seconds)
+
+
+@dataclass(frozen=True, slots=True)
+class Route:
+    """One candidate route between origin and destination.
+
+    IMPLEMENTATION DECISION: the provider's reported ``distance_miles`` is the
+    authority for the route's length. The geometry must already be scaled to it
+    (``build_route_geometry`` does this), so checkpoint positions and segment miles
+    add up to the distance the provider reports and the UI displays.
+    """
+
+    route_id: str
+    geometry: RouteGeometry
+    distance_miles: float
+    duration_seconds: float
+    source: RouteSource
+    sections: tuple[RouteSection, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.route_id:
+            raise DomainError("route_id must not be empty")
+        _require_positive("route distance_miles", self.distance_miles)
+        _require_positive("route duration_seconds", self.duration_seconds)
+        if not math.isclose(self.geometry.total_miles, self.distance_miles, rel_tol=1e-9):
+            raise DomainError(
+                f"route geometry length ({self.geometry.total_miles} mi) must equal the "
+                f"provider distance ({self.distance_miles} mi); use build_route_geometry"
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class Checkpoint:
+    """A weather sampling point along a route (spec v1.0 §5, v1.1 §E).
+
+    Distances are ``Decimal`` so each checkpoint's ``segment_miles`` (the stretch of
+    road it represents) add up exactly to the route distance.
+    """
+
+    sequence: int
+    checkpoint_id: str
+    distance_from_start_miles: Decimal
+    route_pct: float
+    position: LatLon
+    segment_miles: Decimal
+    is_endpoint: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WeatherSample:
+    """Forecast values selected for a truck's ETA at one place.
+
+    ``None`` means the provider returned no value. Values are kept exactly as
+    received; the risk rules decide which values are usable (negative or NaN values
+    count as unknown there), so no validation happens here.
+    """
+
+    wind_speed_mph: float | None
+    rain_in_per_hr: float | None
+    showers_in_per_hr: float | None
+    snowfall_in_per_hr: float | None
+
+
+class RiskLevel(IntEnum):
+    """ASSESSMENT REQUIREMENT: the five risk levels, ordered, with scores 0-4.
+
+    The integer value is the score used for averaging. "Unknown" (missing weather) is
+    deliberately not a member: it has no score and must never be compared with or
+    counted as a real level, so callers represent it as ``None``.
+    """
+
+    LOW = 0
+    MODERATE = 1
+    HIGH = 2
+    SEVERE = 3
+    NO_TRAVEL = 4
+
+    @property
+    def score(self) -> int:
+        return int(self.value)
+
+    @property
+    def label(self) -> str:
+        return _RISK_LABELS[self]
+
+
+_RISK_LABELS = {
+    RiskLevel.LOW: "Low",
+    RiskLevel.MODERATE: "Moderate",
+    RiskLevel.HIGH: "High",
+    RiskLevel.SEVERE: "Severe",
+    RiskLevel.NO_TRAVEL: "No Travel",
+}
+
+
+def _require_positive(name: str, value: float) -> None:
+    if not (math.isfinite(value) and value > 0.0):
+        raise DomainError(f"{name} must be positive and finite, got {value}")
+
+
+def _require_non_negative(name: str, value: float) -> None:
+    if not (math.isfinite(value) and value >= 0.0):
+        raise DomainError(f"{name} must be non-negative and finite, got {value}")
