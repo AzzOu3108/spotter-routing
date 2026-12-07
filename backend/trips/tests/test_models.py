@@ -9,6 +9,7 @@ from trips.domain.errors import DomainError
 from trips.domain.geo import build_route_geometry
 from trips.domain.models import (
     LatLon,
+    Place,
     RiskLevel,
     Route,
     RouteGeometry,
@@ -114,6 +115,30 @@ def test_route_section_rejects_negative_values(distance: float, duration: float)
 
 def test_route_section_allows_zero_length() -> None:
     assert RouteSection(0.0, 0.0).duration_seconds == 0.0
+
+
+# --- Place ------------------------------------------------------------------------------
+
+
+def test_valid_place() -> None:
+    place = Place("Springfield, MO", "MO", LatLon(37.2, -93.3))
+    assert (place.label, place.state_code) == ("Springfield, MO", "MO")
+
+
+@pytest.mark.parametrize(
+    ("label", "state_code", "message"),
+    [
+        ("", "IL", "label"),
+        ("   ", "IL", "label"),
+        ("Chicago, IL", "il", "state_code"),
+        ("Chicago, IL", "ILL", "state_code"),
+        ("Chicago, IL", "I", "state_code"),
+        ("Chicago, IL", "ÉÉ", "state_code"),
+    ],
+)
+def test_place_rejects_invalid_values(label: str, state_code: str, message: str) -> None:
+    with pytest.raises(DomainError, match=message):
+        Place(label, state_code, A)
 
 
 # --- RiskLevel --------------------------------------------------------------------------

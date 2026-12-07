@@ -6,6 +6,7 @@ Construction validates the invariants every later calculation relies on.
 """
 
 import math
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -63,6 +64,27 @@ class RouteSource(StrEnum):
 
     PROVIDER = "provider"
     VIA_POINT_ALTERNATIVE = "via_point_alternative"
+    # Recorded responses replayed for local development only (spec v1.0 §16).
+    DEV_FIXTURE = "dev_fixture"
+
+
+@dataclass(frozen=True, slots=True)
+class Place:
+    """A US place the user can pick as origin or destination (spec v1.0 §4).
+
+    ``label`` is what the user sees, such as "Springfield, MO"; ``state_code`` is the
+    two-letter US state, so places with the same name can be told apart.
+    """
+
+    label: str
+    state_code: str
+    position: LatLon
+
+    def __post_init__(self) -> None:
+        if not self.label.strip():
+            raise DomainError("place label must not be empty")
+        if not re.fullmatch("[A-Z]{2}", self.state_code):
+            raise DomainError(f"state_code must be two capital letters, got {self.state_code!r}")
 
 
 @dataclass(frozen=True, slots=True)
