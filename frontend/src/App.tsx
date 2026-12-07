@@ -1,6 +1,7 @@
 import { CheckpointInspector } from './features/checkpoint/CheckpointInspector'
 import { MapLegend } from './features/map/MapLegend'
 import { MapView } from './features/map/MapView'
+import { RouteResults } from './features/routes/RouteResults'
 import { useRouteSelection } from './features/routes/useRouteSelection'
 import { TripPanel } from './features/trip/TripPanel'
 import { useAnalysis } from './features/trip/useAnalysis'
@@ -18,7 +19,14 @@ export default function App() {
   return (
     <div className="flex h-dvh w-full flex-col md:flex-row">
       <div className="max-h-[45dvh] shrink-0 md:h-full md:max-h-none md:w-[380px]">
-        <TripPanel analysis={analysis} />
+        <TripPanel analysis={analysis}>
+          <RouteResults
+            status={analysis.state.status}
+            result={result}
+            selectedRouteId={selection.route?.route_id ?? null}
+            onSelectRoute={selection.selectRoute}
+          />
+        </TripPanel>
       </div>
       <main className="relative min-h-0 flex-1" aria-label="Map">
         {/* Before the map, so the keyboard reaches it right after the form, not after the map's controls. */}

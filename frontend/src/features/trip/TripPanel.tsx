@@ -1,14 +1,22 @@
-import type { AnalyzeTripResponse } from '../../types/api'
+import type { ReactNode } from 'react'
 import { TripForm } from './TripForm'
 import type { Analysis } from './useAnalysis'
 import { useApiStatus } from './useApiStatus'
 
-/** Side panel: the trip form, then the result. */
-export function TripPanel({ analysis }: { analysis: Analysis }) {
+interface TripPanelProps {
+  analysis: Analysis
+  /** Shown under the form: the results, composed by the page that owns the selection. */
+  children?: ReactNode
+}
+
+/** Side panel: the trip form, then the results. */
+export function TripPanel({ analysis, children }: TripPanelProps) {
   const status = useApiStatus()
 
   return (
-    <aside className="flex h-full flex-col gap-4 overflow-y-auto border-slate-200 bg-white p-5 md:border-r">
+    // relative: screen-reader-only text (absolutely positioned) stays inside this scrolling
+    // panel; otherwise it is placed against the page and makes the whole page scroll.
+    <aside className="relative flex h-full flex-col gap-4 overflow-y-auto border-slate-200 bg-white p-5 md:border-r">
       <header>
         <h1 className="text-lg font-semibold text-slate-900">Weather-Aware Truck Routing</h1>
         <p className="mt-1 text-sm text-slate-600">
@@ -18,7 +26,7 @@ export function TripPanel({ analysis }: { analysis: Analysis }) {
 
       <TripForm analysis={analysis} />
 
-      {analysis.state.status === 'success' && <AnalysisSummary result={analysis.state.result} />}
+      {children}
 
       <footer className="mt-auto text-xs text-slate-500" aria-live="polite">
         {status === 'checking' && 'Connecting to the server…'}
@@ -35,21 +43,5 @@ export function TripPanel({ analysis }: { analysis: Analysis }) {
         )}
       </footer>
     </aside>
-  )
-}
-
-/** A short result line; the route cards and the map layers come in later issues. */
-function AnalysisSummary({ result }: { result: AnalyzeTripResponse }) {
-  const count = result.routes.length
-  return (
-    <section
-      aria-label="Analysis result"
-      className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950"
-    >
-      <p className="font-medium">
-        {count} route {count === 1 ? 'option' : 'options'} compared. Recommended: {result.recommendation.label}.
-      </p>
-      <p className="mt-1 text-emerald-900">{result.recommendation.reason}</p>
-    </section>
   )
 }

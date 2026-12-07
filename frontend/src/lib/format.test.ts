@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { NO_FORECAST, formatEta, formatHour, formatMiles, formatRate, formatSpeed } from './format'
+import {
+  NO_FORECAST,
+  formatDuration,
+  formatEta,
+  formatHour,
+  formatMiles,
+  formatPercent,
+  formatRate,
+  formatRiskScore,
+  formatSpeed,
+} from './format'
 
-describe('checkpoint formatting', () => {
+describe('result formatting', () => {
   it('shows an ETA in the origin time zone', () => {
     expect(formatEta('2026-12-08T12:20:00-07:00', 'America/Denver')).toBe('Tue, Dec 8, 12:20 PM MST')
     // The same instant for a Chicago origin.
@@ -35,5 +45,26 @@ describe('checkpoint formatting', () => {
     expect(NO_FORECAST).toBe('No forecast')
     expect(formatSpeed(null)).toBe('No forecast')
     expect(formatRate(null)).toBe('No forecast')
+    expect(formatRiskScore(null)).toBe('No forecast')
+  })
+
+  it.each([
+    [0, 'under a minute'],
+    [29, 'under a minute'],
+    [30, '1 min'], // half a minute rounds up, as in the backend's reason
+    [59 * 60, '59 min'],
+    [3600, '1 h'],
+    [9060, '2 h 31 min'],
+    [61_530, '17 h 6 min'],
+  ])('writes %i seconds of travel as "%s", like the recommendation reason', (seconds, text) => {
+    expect(formatDuration(seconds)).toBe(text)
+  })
+
+  it('shows the average risk and the coverage at the backend precision', () => {
+    expect(formatRiskScore(0)).toBe('0.0 / 4')
+    expect(formatRiskScore(1.3)).toBe('1.3 / 4')
+    expect(formatPercent(100)).toBe('100%')
+    expect(formatPercent(97.5)).toBe('97.5%')
+    expect(formatPercent(0)).toBe('0%')
   })
 })
