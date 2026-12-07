@@ -58,7 +58,7 @@ describe('App', () => {
     render(<App />)
 
     expect(screen.getByRole('heading', { name: 'Weather-Aware Truck Routing' })).toBeVisible()
-    expect(screen.getByRole('region', { name: 'Trip details' })).toBeInTheDocument()
+    expect(screen.getByRole('form', { name: 'Trip details' })).toBeInTheDocument()
     expect(screen.getByRole('main', { name: 'Map' })).toContainElement(screen.getByTestId('map'))
     const [map] = mapState.instances
     expect(map?.options).toMatchObject({ style: MAP_STYLE_URL, zoom: 3.6 })

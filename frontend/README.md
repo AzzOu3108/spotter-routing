@@ -52,6 +52,24 @@ src/
 scripts/      The API type generator and its drift test
 ```
 
+## Trip form
+
+- **Places.** Origin and destination must be picked from the suggestions of
+  `GET /api/geocode/`. The search runs 300 ms after typing stops, needs at least 3
+  characters, and cancels a search still in flight. Editing the text after picking clears
+  the pick.
+- **Departure.** The date and time are read in the origin's time zone, and the request
+  carries that zone's UTC offset (`2026-12-08T08:00:00-07:00` for Denver). The form
+  rejects a time that doesn't exist on the night clocks move forward. On the night clocks
+  move back, a repeated time uses the earlier offset (daylight time). Picking an origin
+  in another zone keeps the entered time, reads it in the new zone, and says so.
+- **Checks.** The form checks the same rules as the backend, at submit time, so a
+  departure that became too old while the form was open is caught. The backend still
+  decides: its 400 errors appear next to the matching fields.
+- **Progress.** The backend answers in one response and does not report progress, so
+  the stages ("Finding routes…", "Fetching forecasts…", "Scoring risk…") are timed on the
+  client and are only an estimate.
+
 ## API types
 
 The backend publishes the `POST /api/trips/analyze/` response as a JSON Schema at
