@@ -23,6 +23,11 @@ export type Coordinates = [number, number];
 export type Miles = number;
 /**
  * This interface was referenced by `AnalyzeTripResponse`'s JSON-Schema
+ * via the `definition` "UtcDateTime".
+ */
+export type UtcDateTime = string;
+/**
+ * This interface was referenced by `AnalyzeTripResponse`'s JSON-Schema
  * via the `definition` "NullableNumber".
  */
 export type NullableNumber = number | null;
@@ -31,11 +36,6 @@ export type NullableNumber = number | null;
  * via the `definition` "RiskLabel".
  */
 export type RiskLabel = "Low" | "Moderate" | "High" | "Severe" | "No Travel" | "Unknown";
-/**
- * This interface was referenced by `AnalyzeTripResponse`'s JSON-Schema
- * via the `definition` "UtcDateTime".
- */
-export type UtcDateTime = string;
 
 /**
  * 200 response of POST /api/trips/analyze/. Coordinates are [lon, lat]. Times are ISO 8601; trip, ETA and arrival times carry the origin's UTC offset, corridor hours are UTC. null means unknown, never zero.
@@ -141,6 +141,13 @@ export interface Checkpoint {
   latitude: number;
   longitude: number;
   eta: OffsetDateTime;
+  /**
+   * The forecast hours the weather values were read from. wind: the hour nearest the ETA (half past rounds up). totals (rain, snow, gusts): the hour that closes the ETA's hour, because an hourly total stamped T covers T-1h to T.
+   */
+  forecast_hours: {
+    wind: UtcDateTime;
+    totals: UtcDateTime;
+  };
   /**
    * Values at the ETA's forecast hour. rain_in_hr is rain + showers. Gusts are for display only.
    */

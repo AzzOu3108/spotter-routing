@@ -1,27 +1,55 @@
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { MapLibreMap, NavigationControl, setWorkerUrl } from 'maplibre-gl'
+import { MapLibreMap, NavigationControl, Popup, setWorkerUrl } from 'maplibre-gl'
+import type { MapMouseEvent } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { MAP_STYLE_URL, US_VIEW } from '../../lib/config'
+import type { AnalyzeTripResponse, RiskLabel } from '../../types/api'
+import { overlayData } from './overlayData'
+import { BLANK_STYLE, LAYER, addOverlay, applySelection, setOverlayData } from './overlayLayers'
+import { riskText } from './risk'
 
 // Vite bundles MapLibre's web worker as its own file; MapLibre must be told where.
 setWorkerUrl(workerUrl)
 
-type MapProblem = 'unsupported' | 'tiles'
+type MapProblem = 'unsupported' | 'style' | 'tiles'
 
 const PROBLEM_TEXT: Record<MapProblem, string> = {
   unsupported:
     'The map cannot be shown in this browser (WebGL is not available). Trip results still work.',
+  style: 'The base map could not be loaded. Routes and checkpoints are shown on a plain background.',
   tiles: 'Some map tiles could not be loaded. The map may look incomplete; results are unaffected.',
 }
 
+/** Room around the routes when the map fits them. */
+const FIT_PADDING = 56
+
+export interface MapViewProps {
+  result: AnalyzeTripResponse | null
+  selectedRouteId: string | null
+  selectedCheckpointId: string | null
+  onSelectRoute: (routeId: string) => void
+  onSelectCheckpoint: (checkpointId: string) => void
+}
+
 /**
- * The base map. It fills its parent, so the parent must have a height (a map in a
- * container with no height renders blank).
+ * The map with the trip overlay. One MapLibre map is created on mount and kept: new
+ * results replace the overlay data once, and selection only restyles it. The map
+ * fills its parent, so the parent must have a height.
  */
-export function MapView() {
+export function MapView({ result, selectedRouteId, selectedCheckpointId, onSelectRoute, onSelectCheckpoint }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<MapLibreMap | null>(null)
   const [problem, setProblem] = useState<MapProblem | null>(null)
+  // Bumped each time a style finishes loading and the overlay layers exist on it.
+  const [styleVersion, setStyleVersion] = useState(0)
+  const data = useMemo(() => (result === null ? null : overlayData(result)), [result])
+
+  // Map events are registered once; they call the latest callbacks through this ref.
+  const handlers = useRef({ onSelectRoute, onSelectCheckpoint })
+  useEffect(() => {
+    handlers.current = { onSelectRoute, onSelectCheckpoint }
+  })
 
   useEffect(() => {
     const container = containerRef.current
@@ -43,12 +71,90 @@ export function MapView() {
       setProblem('unsupported')
       return
     }
+    mapRef.current = map
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
-    // A listener stops MapLibre from throwing or logging the error itself; a failed
-    // style or tile request must not break the page.
-    map.on('error', () => setProblem('tiles'))
-    return () => map.remove()
+
+    let styleLoaded = false
+    let usingFallback = false
+    map.on('style.load', () => {
+      styleLoaded = true
+      addOverlay(map, { labels: !usingFallback })
+      setStyleVersion((version) => version + 1)
+    })
+    // A listener also stops MapLibre from throwing the error. A failed style leaves the
+    // overlay with nothing to draw on, so it moves to a plain background; a failed
+    // tile only leaves a gap.
+    map.on('error', () => {
+      if (!styleLoaded && !usingFallback) {
+        usingFallback = true
+        setProblem('style')
+        // The failed style never loaded, so there is nothing to diff against.
+        map.setStyle(BLANK_STYLE, { diff: false })
+      } else if (!usingFallback) {
+        setProblem('tiles')
+      }
+    })
+
+    const popup = new Popup({ closeButton: false, closeOnClick: false, offset: 12 })
+    const interactiveLayers = [LAYER.checkpoint, LAYER.routeHit]
+    const featuresAt = (event: MapMouseEvent) =>
+      map.getLayer(LAYER.checkpoint) === undefined
+        ? []
+        : map.queryRenderedFeatures(event.point, { layers: interactiveLayers })
+
+    map.on('click', (event) => {
+      const [feature] = featuresAt(event)
+      if (feature === undefined) return
+      const properties = feature.properties as Record<string, unknown>
+      if (feature.layer.id === LAYER.checkpoint) handlers.current.onSelectCheckpoint(String(properties.checkpoint_id))
+      else handlers.current.onSelectRoute(String(properties.route_id))
+    })
+    // The hover text names the risk in words; colour is never the only signal.
+    map.on('mousemove', (event) => {
+      const [feature] = featuresAt(event)
+      map.getCanvas().style.cursor = feature === undefined ? '' : 'pointer'
+      if (feature === undefined) {
+        popup.remove()
+        return
+      }
+      const properties = feature.properties as Record<string, unknown>
+      const text =
+        feature.layer.id === LAYER.checkpoint
+          ? `Checkpoint ${String(properties.label)}: ${riskLine(properties.risk as RiskLabel)}`
+          : String(properties.label)
+      popup.setLngLat(event.lngLat).setText(text).addTo(map)
+    })
+    map.getCanvas().addEventListener('mouseleave', () => popup.remove())
+
+    return () => {
+      popup.remove()
+      mapRef.current = null
+      map.remove()
+    }
   }, [])
+
+  // New analysis: replace the overlay data and fit the routes, once per result.
+  const pushed = useRef<{ styleVersion: number; data: typeof data }>({ styleVersion: 0, data: null })
+  const fitted = useRef<typeof data>(null)
+  useEffect(() => {
+    const map = mapRef.current
+    if (map === null || styleVersion === 0) return
+    // A newly loaded style starts with empty sources.
+    const onMap = pushed.current.styleVersion === styleVersion ? pushed.current.data : null
+    if (onMap !== data) setOverlayData(map, data)
+    pushed.current = { styleVersion, data }
+    if (data !== null && fitted.current !== data) {
+      fitted.current = data
+      map.fitBounds(data.bounds, { padding: FIT_PADDING, maxZoom: 10 })
+    }
+  }, [data, styleVersion])
+
+  // Selection: restyle only.
+  useEffect(() => {
+    const map = mapRef.current
+    if (map === null || styleVersion === 0) return
+    applySelection(map, selectedRouteId, selectedCheckpointId)
+  }, [selectedRouteId, selectedCheckpointId, styleVersion])
 
   return (
     <div className="relative h-full w-full">
@@ -65,4 +171,8 @@ export function MapView() {
       )}
     </div>
   )
+}
+
+function riskLine(risk: RiskLabel): string {
+  return risk === 'Unknown' ? riskText(risk) : `${riskText(risk)} risk`
 }

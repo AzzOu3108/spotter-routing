@@ -70,6 +70,31 @@ scripts/      The API type generator and its drift test
   the stages ("Finding routes…", "Fetching forecasts…", "Scoring risk…") are timed on the
   client and are only an estimate.
 
+## Map and checkpoints
+
+- **One map.** `MapView` creates the MapLibre map once and keeps it. Each analysis sets
+  the route and checkpoint data once (`setData`) and fits the map to all routes.
+  Selecting a route or a checkpoint only changes paint properties and filters
+  (`overlayLayers.ts`), so the map never re-parses data or re-renders.
+- **Routes.** Every route keeps its identity colour (blue, magenta, teal). The selected
+  route is wide and opaque and the others are dimmed. A new analysis starts on the
+  recommended route. Click a line to select its route.
+- **Checkpoints.** Only the selected route's checkpoints are shown, coloured by overall
+  risk. Unknown is grey and reads "No forecast", never "Low". No Travel also has a dark
+  ring, so colour is never the only signal. Endpoints are larger with a dark outline.
+  Numbers appear from zoom 7.
+- **Hover and click.** Hovering names the route or the checkpoint's risk in words.
+  Clicking a checkpoint opens its panel: distance, ETA, wind, rain and snow with their
+  risks, gusts (display only), and the forecast hours used. All times are in the
+  origin's time zone. The forecast hours come from the API's `forecast_hours`: the
+  nearest hour for wind, and the hourly total covering the ETA for rain, snow and gusts.
+- **Keyboard.** The map is a canvas, so "Inspect checkpoints" (the next Tab stop after
+  the form) opens the selected route's first checkpoint. Previous and Next move along
+  the route, and Escape closes the panel and returns focus to the button.
+- **No base map.** If the style cannot load, the routes and checkpoints are drawn on a
+  plain background with a notice. Checkpoint numbers are left out, because the plain
+  style has no fonts.
+
 ## API types
 
 The backend publishes the `POST /api/trips/analyze/` response as a JSON Schema at
