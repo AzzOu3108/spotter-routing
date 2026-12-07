@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from trips.domain.errors import DomainError
-from trips.domain.forecast_hour import sample_forecast
+from trips.domain.forecast_hour import hour_for_hourly_total, sample_forecast
 from trips.domain.geo import KM_PER_MILE, Side, bearing, offset_point, point_at_distance
 from trips.domain.models import HourlyForecast, LatLon, Route
 from trips.domain.risk import assess_weather
@@ -133,6 +133,25 @@ def plan_weather_grid(
         raw_corridor_point_count=len(corridor_points),
         warnings=tuple(warnings),
     )
+
+
+def forecast_window(
+    departure: datetime, longest_duration_seconds: float
+) -> tuple[datetime, datetime]:
+    """First and last forecast hour (UTC, inclusive) one analysis needs.
+
+    IMPLEMENTATION DECISION (spec v1.1 §B): one window covers both the heatmap
+    (departure hour to +48 h) and every checkpoint ETA, so all weather is fetched in
+    one go. The last hour is the later of departure hour + 48 h and the forecast hour
+    that closes the latest arrival (rain totals stamped T cover the hour before T).
+    """
+    if departure.tzinfo is None or departure.utcoffset() is None:
+        raise DomainError("departure time must be timezone-aware, got a naive datetime")
+    if not (math.isfinite(longest_duration_seconds) and longest_duration_seconds >= 0):
+        raise DomainError(f"trip duration must be >= 0, got {longest_duration_seconds}")
+    first = departure.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    arrival = departure + timedelta(seconds=longest_duration_seconds)
+    return first, max(first + timedelta(hours=HEATMAP_HOURS), hour_for_hourly_total(arrival))
 
 
 def build_corridor_heatmap(
