@@ -20,8 +20,9 @@ ignore = []
 
 [tool.ruff.lint.per-file-ignores]
 # assert is the idiom in pytest; subprocess in tests runs only our own interpreter;
-# tests use obvious placeholder secrets to prove redaction.
-"trips/tests/**" = ["S101", "S105", "S603"]
+# tests use obvious placeholder secrets to prove redaction; seeded `random` generates
+# reproducible test data, not secrets.
+"trips/tests/**" = ["S101", "S105", "S311", "S603"]
 
 [tool.mypy]
 python_version = "3.13"
