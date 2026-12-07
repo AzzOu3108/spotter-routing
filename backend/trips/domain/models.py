@@ -7,6 +7,7 @@ Construction validates the invariants every later calculation relies on.
 
 import math
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import IntEnum, StrEnum
 from itertools import pairwise
@@ -149,6 +150,49 @@ class WeatherSample:
     rain_in_per_hr: float | None
     showers_in_per_hr: float | None
     snowfall_in_per_hr: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class HourlyForecast:
+    """Hourly forecast for one location.
+
+    Entry ``i`` of every series is stamped ``first_hour_utc + i hours``. Wind is the
+    value at that moment; rain, showers and snowfall are totals for the hour ending
+    at the stamp (Open-Meteo's "preceding hour sum"), i.e. inches per hour. ``None``
+    means the provider has no value for that hour.
+    """
+
+    first_hour_utc: datetime
+    wind_speed_mph: tuple[float | None, ...]
+    rain_in_per_hr: tuple[float | None, ...]
+    showers_in_per_hr: tuple[float | None, ...]
+    snowfall_in_per_hr: tuple[float | None, ...]
+
+    def __post_init__(self) -> None:
+        start = self.first_hour_utc
+        if start.utcoffset() != timedelta(0):
+            raise DomainError("forecast first_hour_utc must be a timezone-aware UTC time")
+        if (start.minute, start.second, start.microsecond) != (0, 0, 0):
+            raise DomainError("forecast first_hour_utc must be on the hour")
+        lengths = {
+            len(self.wind_speed_mph),
+            len(self.rain_in_per_hr),
+            len(self.showers_in_per_hr),
+            len(self.snowfall_in_per_hr),
+        }
+        if len(lengths) != 1 or 0 in lengths:
+            raise DomainError("forecast series must be non-empty and of equal length")
+
+    @property
+    def hour_count(self) -> int:
+        return len(self.wind_speed_mph)
+
+    def index_of(self, hour_utc: datetime) -> int | None:
+        """Position of an on-the-hour time in the series, or ``None`` if not covered."""
+        offset_hours, remainder = divmod(hour_utc - self.first_hour_utc, timedelta(hours=1))
+        if remainder or not 0 <= offset_hours < self.hour_count:
+            return None
+        return int(offset_hours)
 
 
 class RiskLevel(IntEnum):
