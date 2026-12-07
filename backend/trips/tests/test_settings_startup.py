@@ -35,6 +35,7 @@ PRODUCTION_ENV = {
     "DJANGO_SECRET_KEY": "test-only-" + "x" * 60,
     "ALLOWED_HOSTS": "example.com",
     "ROUTING_PROVIDER": "tomtom",
+    "ROUTING_API_KEY": "test-only-routing-key",
 }
 
 
@@ -66,3 +67,11 @@ def test_unknown_routing_provider_fails_at_startup() -> None:
 
     assert result.returncode != 0
     assert "ROUTING_PROVIDER must be one of tomtom, fixture" in result.stderr
+
+
+def test_tomtom_without_an_api_key_fails_at_startup() -> None:
+    # An empty value in the environment also stops backend/.env from supplying one.
+    result = _load_settings({**PRODUCTION_ENV, "ROUTING_API_KEY": ""})
+
+    assert result.returncode != 0
+    assert "ROUTING_API_KEY must be set when ROUTING_PROVIDER=tomtom" in result.stderr

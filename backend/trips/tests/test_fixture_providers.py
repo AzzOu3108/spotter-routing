@@ -1,4 +1,4 @@
-"""Tests for the DEV FIXTURE routing and geocoding providers and the factory (DEV-15)."""
+"""Tests for the DEV FIXTURE providers (DEV-15) and the provider factory (DEV-15, DEV-17)."""
 
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -15,12 +15,14 @@ from trips.domain.models import LatLon, Route, RouteSource
 from trips.providers.errors import NoRouteError, ProviderError
 from trips.providers.factory import get_geocoding_provider, get_routing_provider
 from trips.providers.geocoding.fixture import FIXTURE_PLACES, FixtureGeocodingProvider
+from trips.providers.geocoding.tomtom import TomTomGeocodingProvider
 from trips.providers.routing.fixture import (
     MATCH_RADIUS_MILES,
     NO_FIXTURE_MESSAGE,
     RECORDED_TRIPS,
     FixtureRoutingProvider,
 )
+from trips.providers.routing.tomtom import TomTomRoutingProvider
 
 CHICAGO = LatLon(41.8781, -87.6298)
 DENVER = LatLon(39.7392, -104.9903)
@@ -155,10 +157,22 @@ def test_factory_refuses_fixture_when_debug_is_off() -> None:
         get_geocoding_provider()
 
 
-@override_settings(ROUTING_PROVIDER="tomtom", DEBUG=True)
-def test_factory_has_no_tomtom_adapter_yet() -> None:
+@override_settings(ROUTING_PROVIDER="tomtom", ROUTING_API_KEY="test-key", DEBUG=False)
+def test_factory_returns_tomtom_providers() -> None:
+    assert isinstance(get_routing_provider(), TomTomRoutingProvider)
+    assert isinstance(get_geocoding_provider(), TomTomGeocodingProvider)
+
+
+@override_settings(ROUTING_PROVIDER="tomtom", ROUTING_API_KEY="", DEBUG=False)
+def test_factory_refuses_tomtom_without_a_key() -> None:
+    with pytest.raises(ImproperlyConfigured, match="ROUTING_API_KEY must be set"):
+        get_routing_provider()
+
+
+@override_settings(ROUTING_PROVIDER="osrm", DEBUG=True)
+def test_factory_refuses_an_unknown_provider() -> None:
     with pytest.raises(
-        ImproperlyConfigured, match="No routing adapter for ROUTING_PROVIDER='tomtom'"
+        ImproperlyConfigured, match="No routing adapter for ROUTING_PROVIDER='osrm'"
     ):
         get_routing_provider()
     with pytest.raises(ImproperlyConfigured, match="No geocoding adapter"):
