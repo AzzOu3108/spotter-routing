@@ -1,4 +1,4 @@
-"""Tests for trips.domain.corridor (DEV-13)."""
+"""Tests for trips.domain.corridor (DEV-13; forecast_window DEV-14)."""
 
 import random
 import time
@@ -13,6 +13,7 @@ from trips.domain.corridor import (
     HEATMAP_HOURS,
     WeatherGridPlan,
     build_corridor_heatmap,
+    forecast_window,
     plan_weather_grid,
 )
 from trips.domain.errors import DomainError
@@ -281,3 +282,44 @@ def test_corridor_points_lie_near_the_route() -> None:
     ]
     # Points are at most 40 km (~25 mi) beside the road plus half a grid cell.
     assert max(nearest) < 25 + 8 + 15  # + distance to the nearest road vertex
+
+
+# --- Forecast window (DEV-14) ----------------------------------------------------------
+
+
+def test_short_trip_window_covers_the_48_hour_heatmap() -> None:
+    departure = datetime(2026, 12, 8, 14, 20, tzinfo=timezone(timedelta(hours=-6)))
+    assert forecast_window(departure, 3 * 3600) == (
+        datetime(2026, 12, 8, 20, tzinfo=UTC),
+        datetime(2026, 12, 10, 20, tzinfo=UTC),
+    )
+
+
+def test_long_trip_window_reaches_the_hour_closing_the_arrival() -> None:
+    # 20:20Z + 60 h = 2026-12-11T08:20Z; its rain total is stamped 09:00.
+    departure = datetime(2026, 12, 8, 20, 20, tzinfo=UTC)
+    assert forecast_window(departure, 60 * 3600)[1] == datetime(2026, 12, 11, 9, tzinfo=UTC)
+
+
+def test_arrival_exactly_on_the_hour_needs_no_extra_hour() -> None:
+    departure = datetime(2026, 12, 8, 14, tzinfo=UTC)
+    assert forecast_window(departure, 49 * 3600) == (
+        departure,
+        datetime(2026, 12, 10, 15, tzinfo=UTC),
+    )
+
+
+@pytest.mark.parametrize(
+    ("departure", "duration", "message"),
+    [
+        (datetime(2026, 12, 8, 14), 3600.0, "timezone-aware"),
+        (DEPARTURE, -1.0, "duration"),
+        (DEPARTURE, float("nan"), "duration"),
+        (DEPARTURE, float("inf"), "duration"),
+    ],
+)
+def test_forecast_window_rejects_invalid_input(
+    departure: datetime, duration: float, message: str
+) -> None:
+    with pytest.raises(DomainError, match=message):
+        forecast_window(departure, duration)
