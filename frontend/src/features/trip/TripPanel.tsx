@@ -1,7 +1,10 @@
+import type { AnalyzeTripResponse } from '../../types/api'
+import { TripForm } from './TripForm'
+import type { Analysis } from './useAnalysis'
 import { useApiStatus } from './useApiStatus'
 
-/** Side panel. The trip form and results arrive in the next issues. */
-export function TripPanel() {
+/** Side panel: the trip form, then the result. */
+export function TripPanel({ analysis }: { analysis: Analysis }) {
   const status = useApiStatus()
 
   return (
@@ -13,12 +16,9 @@ export function TripPanel() {
         </p>
       </header>
 
-      <section
-        aria-label="Trip details"
-        className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-500"
-      >
-        The trip form will appear here.
-      </section>
+      <TripForm analysis={analysis} />
+
+      {analysis.state.status === 'success' && <AnalysisSummary result={analysis.state.result} />}
 
       <footer className="mt-auto text-xs text-slate-500" aria-live="polite">
         {status === 'checking' && 'Connecting to the server…'}
@@ -35,5 +35,21 @@ export function TripPanel() {
         )}
       </footer>
     </aside>
+  )
+}
+
+/** A short result line; the route cards and the map layers come in later issues. */
+function AnalysisSummary({ result }: { result: AnalyzeTripResponse }) {
+  const count = result.routes.length
+  return (
+    <section
+      aria-label="Analysis result"
+      className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950"
+    >
+      <p className="font-medium">
+        {count} route {count === 1 ? 'option' : 'options'} compared. Recommended: {result.recommendation.label}.
+      </p>
+      <p className="mt-1 text-emerald-900">{result.recommendation.reason}</p>
+    </section>
   )
 }
