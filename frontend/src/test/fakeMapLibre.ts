@@ -44,7 +44,11 @@ export class MapLibreMap {
   /** What queryRenderedFeatures returns, filtered by the layers asked for. */
   renderedFeatures: FakeFeature[] = []
   /** Where a place is on screen, in pixels from the map's top-left corner (what project returns). */
-  screenPosition: (lngLat: [number, number]) => { x: number; y: number } = () => ({ x: 0, y: 0 })
+  screenPosition: (lngLat: [number, number]) => { x: number; y: number } = ([longitude, latitude]) => ({
+    // A plain projection, 10 px a degree: places far apart are far apart on screen.
+    x: (longitude + 180) * 10,
+    y: (90 - latitude) * 10,
+  })
   removed = false
   private readonly canvas = document.createElement('canvas')
 
@@ -76,6 +80,10 @@ export class MapLibreMap {
   }
   on(event: string, handler: Handler) {
     ;(this.handlers[event] ??= []).push(handler)
+    return this
+  }
+  off(event: string, handler: Handler) {
+    this.handlers[event] = (this.handlers[event] ?? []).filter((registered) => registered !== handler)
     return this
   }
   addSource(id: string, spec: { data: unknown }) {
@@ -213,6 +221,13 @@ export class Marker {
     this.lngLat = lngLat
     this.moves.push(lngLat)
     return this
+  }
+  setOffset(offset: [number, number]) {
+    this.options.offset = offset
+    return this
+  }
+  getElement() {
+    return this.element
   }
   addTo(map: MapLibreMap) {
     // Like MapLibre, which needs a position first.

@@ -71,6 +71,23 @@ function trucks(map: MapLibreMap) {
   }))
 }
 
+/** How each truck is stacked: its tag as shown (null when hidden), its z-index and its offset. */
+function stacking() {
+  return Marker.instances.map((marker) => {
+    const tag = marker.element.lastElementChild as HTMLElement
+    return { tag: tag.hidden ? null : tag.textContent, z: marker.element.style.zIndex, offset: marker.options.offset }
+  })
+}
+
+/** A plain projection at `pxPerDegree`, like the fake map's own but at another zoom. */
+function zoomTo(map: MapLibreMap, pxPerDegree: number) {
+  map.screenPosition = ([longitude, latitude]) => ({ x: (longitude + 180) * pxPerDegree, y: (90 - latitude) * pxPerDegree })
+  act(() => map.emit('zoom'))
+}
+
+/** A truck on its own: the badge centred on its position. */
+const ALONE = [0, -14]
+
 /** The calls made from now on. */
 function callsAfter(map: MapLibreMap) {
   const start = map.calls.length
@@ -430,15 +447,117 @@ describe('MapView', () => {
   })
 
   describe('truck markers', () => {
-    it('puts one truck per route at its start at departure', () => {
+    it('puts one truck per route at its start at departure, stacked with the recommended one on top', () => {
       const { map } = setup()
 
-      expect(trucks(map)).toEqual([
-        { on: true, at: DENVER, text: 'Route 1' },
-        { on: true, at: DENVER, text: 'Route 2' },
-        { on: true, at: DENVER, text: 'Route 3' },
+      expect(trucks(map).map(({ on, at }) => ({ on, at }))).toEqual([
+        { on: true, at: DENVER },
+        { on: true, at: DENVER },
+        { on: true, at: DENVER },
+      ])
+      // The top truck says how many the stack holds; the others peek out up and to the right.
+      expect(stacking()).toEqual([
+        { tag: 'Route 1 · +2 more', z: '3', offset: ALONE },
+        { tag: null, z: '2', offset: [6, -20] },
+        { tag: null, z: '1', offset: [12, -26] },
       ])
       expect(Marker.instances[0]!.element).toHaveAttribute('aria-hidden', 'true')
+    })
+
+    it("puts the selected route's truck on top, and keeps it there wherever trucks overlap", async () => {
+      const { rerender, props: initial } = setup()
+
+      rerender({ selectedRouteId: 'route_3' })
+      expect(stacking()).toEqual([
+        { tag: null, z: '2', offset: [6, -20] },
+        { tag: null, z: '1', offset: [12, -26] },
+        { tag: 'Route 3 · +2 more', z: '3', offset: ALONE },
+      ])
+
+      // Apart, each truck has its own tag, and the selected one is still drawn above the rest.
+      act(() => initial.forecastHour.set(7))
+      await nextFrame()
+      expect(stacking()).toEqual([
+        { tag: 'Route 1', z: '2', offset: ALONE },
+        { tag: 'Route 2', z: '1', offset: ALONE },
+        { tag: 'Route 3', z: '3', offset: ALONE },
+      ])
+
+      // Arrived together at the destination.
+      act(() => initial.forecastHour.set(15))
+      await nextFrame()
+      expect(stacking()[2]).toEqual({ tag: 'Route 3 · arrived · +2 more', z: '3', offset: ALONE })
+
+      rerender({ selectedRouteId: null })
+      expect(stacking().map(({ tag }) => tag)).toEqual(['Route 1 · arrived · +2 more', null, null])
+    })
+
+    it('starts new trucks with the selected route on top', () => {
+      setup({ selectedRouteId: 'route_2' })
+
+      expect(stacking()[1]).toEqual({ tag: 'Route 2 · +2 more', z: '3', offset: ALONE })
+    })
+
+    it('keeps the selected route on top when its trucks are made again for a new slider', () => {
+      const { rerender } = setup()
+      rerender({ selectedRouteId: 'route_3' })
+
+      // Same selection, new trucks: nothing re-selects, so they must start with it.
+      rerender({ selectedRouteId: 'route_3', forecastHour: createForecastHour() })
+
+      expect(stacking().slice(-3).map(({ tag, z }) => ({ tag, z }))).toEqual([
+        { tag: null, z: '2' },
+        { tag: null, z: '1' },
+        { tag: 'Route 3 · +2 more', z: '3' },
+      ])
+    })
+
+    it('re-stacks when the zoom changes, keeping apart only the trucks that no longer overlap', async () => {
+      const { map, props: initial } = setup()
+      act(() => initial.forecastHour.set(14)) // all three near Chicago
+      await nextFrame()
+      expect(stacking().map(({ tag }) => tag)).toEqual(['Route 1 · +2 more', null, null])
+
+      // Closer in: Routes 1 and 2 still overlap (17 px apart), Route 3 is 42 px away.
+      zoomTo(map, 60)
+      expect(stacking()).toEqual([
+        { tag: 'Route 1 · +1 more', z: '3', offset: ALONE },
+        { tag: null, z: '2', offset: [6, -20] },
+        { tag: 'Route 3', z: '1', offset: ALONE },
+      ])
+
+      zoomTo(map, 1000)
+      expect(stacking().map(({ tag, offset }) => ({ tag, offset }))).toEqual([
+        { tag: 'Route 1', offset: ALONE },
+        { tag: 'Route 2', offset: ALONE },
+        { tag: 'Route 3', offset: ALONE },
+      ])
+    })
+
+    it('touches a truck only when its stacking changes', async () => {
+      const { map, props: initial } = setup()
+      zoomTo(map, 1000) // close in: apart from +1 h to +13 h
+      act(() => initial.forecastHour.set(5))
+      await nextFrame()
+      const setOffset = vi.spyOn(Marker.prototype, 'setOffset')
+
+      for (let hour = 6; hour <= 13; hour++) {
+        act(() => initial.forecastHour.set(hour))
+        await nextFrame()
+      }
+
+      expect(setOffset).not.toHaveBeenCalled()
+      setOffset.mockRestore()
+    })
+
+    it('stops listening to the zoom when its trucks are replaced', () => {
+      const { map, rerender } = setup()
+      expect(map.handlers.zoom).toHaveLength(1)
+
+      rerender({ result: withRoutes(2) })
+      expect(map.handlers.zoom).toHaveLength(1)
+      rerender({ result: null, selectedRouteId: null })
+      expect(map.handlers.zoom).toEqual([])
     })
 
     it("moves each truck to the backend's position for the hour, and shows when it has arrived", async () => {
@@ -449,14 +568,15 @@ describe('MapView', () => {
       expect(trucks(map)[0]).toEqual({ on: true, at: ROUTE_1.positions_by_hour[7]!.coordinates, text: 'Route 1' })
       expect(trucks(map)[1]).toEqual({ on: true, at: ROUTE_2.positions_by_hour[7]!.coordinates, text: 'Route 2' })
 
-      // Route 1 takes 51,000 s (14.2 h): arrived at +15 h, while the heatmap goes on.
+      // Route 1 takes 51,000 s (14.2 h): arrived at +15 h, while the heatmap goes on. So
+      // have the others, all at the destination.
       act(() => initial.forecastHour.set(15))
       await nextFrame()
-      expect(trucks(map)[0]).toEqual({ on: true, at: CHICAGO, text: 'Route 1 · arrived' })
+      expect(trucks(map)[0]).toEqual({ on: true, at: CHICAGO, text: 'Route 1 · arrived · +2 more' })
 
       act(() => initial.forecastHour.set(14))
       await nextFrame()
-      expect(trucks(map)[0]?.text).toBe('Route 1')
+      expect(trucks(map)[0]?.text).not.toContain('arrived')
     })
 
     it('moves the same trucks without changing the map data or style', async () => {
@@ -514,12 +634,14 @@ describe('MapView', () => {
       expect(Marker.instances.map((marker) => marker.addCount)).toEqual([1, 1, 1])
     })
 
-    it("draws each truck in its route's colour, centred on its position", () => {
-      setup()
+    it("draws each truck in its route's colour, centred on its position when alone", async () => {
+      const { props: initial } = setup()
+      act(() => initial.forecastHour.set(7))
+      await nextFrame()
 
       Marker.instances.forEach((marker, index) => {
         expect(marker.element.firstElementChild).toHaveStyle({ backgroundColor: ROUTE_COLORS[index] })
-        expect(marker.options).toMatchObject({ anchor: 'top', offset: [0, -14] })
+        expect(marker.options).toMatchObject({ anchor: 'top', offset: ALONE })
       })
     })
 
@@ -543,15 +665,13 @@ describe('MapView', () => {
 
       act(() => initial.forecastHour.set(15))
       await nextFrame()
-      expect(placed().map((truck) => truck.text)).toEqual(['Route 1', 'Route 2', 'Route 3'])
+      expect(placed().map((truck) => truck.at)).toEqual([DENVER, DENVER, DENVER])
 
       act(() => next.set(15))
       await nextFrame()
-      expect(placed().map((truck) => truck.text)).toEqual([
-        'Route 1 · arrived',
-        'Route 2 · arrived',
-        'Route 3 · arrived',
-      ])
+      expect(placed().map((truck) => truck.at)).toEqual([CHICAGO, CHICAGO, CHICAGO])
+      // The trucks made for the new slider are the last three.
+      expect(stacking().at(-3)?.tag).toBe('Route 1 · arrived · +2 more')
     })
 
     it('stops moving the trucks when it unmounts', async () => {

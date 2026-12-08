@@ -11,7 +11,7 @@ import { type Box, followOffset } from './checkpointFollow'
 import { overlayData } from './overlayData'
 import { BLANK_STYLE, LAYER, addOverlay, applyForecastHour, applySelection, setOverlayData } from './overlayLayers'
 import { riskText } from './risk'
-import { addTruckMarkers } from './truckMarkers'
+import { type TruckMarkers, addTruckMarkers } from './truckMarkers'
 
 // Vite bundles MapLibre's web worker as its own file; MapLibre must be told where.
 setWorkerUrl(workerUrl)
@@ -71,9 +71,12 @@ export function MapView({
   const handlers = useRef({ onSelectRoute, onSelectCheckpoint })
   // Read when a checkpoint is selected, so a new list does not move the map by itself.
   const latestCovers = useRef(covers)
+  // Read when new trucks are made, so they start with the selected route's on top.
+  const latestRoute = useRef(selectedRouteId)
   useEffect(() => {
     handlers.current = { onSelectRoute, onSelectCheckpoint }
     latestCovers.current = covers
+    latestRoute.current = selectedRouteId
   })
 
   useEffect(() => {
@@ -214,16 +217,24 @@ export function MapView({
   }, [forecastHour, styleVersion])
 
   // Truck markers: DOM elements over the map, so they do not depend on the style.
+  const trucksRef = useRef<TruckMarkers | null>(null)
   useEffect(() => {
     const map = mapRef.current
     if (map === null || result === null) return
-    const trucks = addTruckMarkers(map, result.routes, forecastHour.get())
+    const trucks = addTruckMarkers(map, result.routes, forecastHour.get(), latestRoute.current)
+    trucksRef.current = trucks
     const stop = eachFrame(forecastHour, trucks.update)
     return () => {
       stop()
       trucks.remove()
+      trucksRef.current = null
     }
   }, [result, forecastHour])
+
+  // The selected route's truck goes on top wherever trucks overlap.
+  useEffect(() => {
+    trucksRef.current?.select(selectedRouteId)
+  }, [selectedRouteId])
 
   return (
     <div className="relative h-full w-full">
