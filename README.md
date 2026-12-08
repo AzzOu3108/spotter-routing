@@ -49,7 +49,9 @@ flowchart LR
 
 - **Domain** (`backend/trips/domain/`) holds every rule as pure Python: no Django, no
   HTTP. It is where the assessment's rules and our decisions live, each one labelled
-  `ASSESSMENT REQUIREMENT` or `IMPLEMENTATION DECISION` in the code.
+  `ASSESSMENT REQUIREMENT` or `IMPLEMENTATION DECISION` in the code. A test
+  (`trips/tests/test_domain_imports.py`) fails if a domain module imports anything
+  but the standard library, `timezonefinder` or the domain itself.
 - **Services** (`backend/trips/services/`) order the steps and collect warnings.
 - **Providers** (`backend/trips/providers/`) talk to TomTom and Open-Meteo behind small
   interfaces, so the domain never depends on a vendor.
@@ -101,7 +103,7 @@ refuses this mode when `DJANGO_DEBUG` is off. For real routes anywhere in the US
 
 | Where | Command | What runs |
 | --- | --- | --- |
-| `backend/` | `.venv/Scripts/python -m pytest` | 862 tests: domain rules, providers (recorded answers, no live calls), API, settings |
+| `backend/` | `.venv/Scripts/python -m pytest` | 889 tests: domain rules and its import guard, providers (recorded answers, no live calls), API, settings |
 | `backend/` | `.venv/Scripts/ruff check . && .venv/Scripts/mypy` | Lint, and strict type checking of the domain, providers and services |
 | `frontend/` | `npm test` | 307 tests (Vitest, Testing Library) |
 | `frontend/` | `npm run typecheck && npm run lint && npm run build` | TypeScript, oxlint, production build |
