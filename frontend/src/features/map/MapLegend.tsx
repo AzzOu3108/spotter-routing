@@ -1,12 +1,12 @@
 import type { AnalyzeTripResponse } from '../../types/api'
 import { RISK_LEVELS, RISK_STYLES, routeColor } from './risk'
 
-/** What the colours on the map mean: checkpoint risk levels and the routes. */
+/** What the colours on the map mean: checkpoint risk levels and the routes. The parent places it over the map. */
 export function MapLegend({ result }: { result: AnalyzeTripResponse }) {
   return (
     <section
       aria-label="Map legend"
-      className="absolute bottom-8 left-3 z-10 rounded-lg bg-white/95 px-3 py-2 text-xs text-slate-700 shadow ring-1 ring-slate-200"
+      className="pointer-events-auto w-fit rounded-lg bg-white/95 px-3 py-2 text-xs text-slate-700 shadow ring-1 ring-slate-200"
     >
       <h2 className="font-semibold text-slate-900">Checkpoint risk</h2>
       <ul className="mt-1 grid grid-cols-2 gap-x-4 gap-y-0.5">

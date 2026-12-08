@@ -1,4 +1,6 @@
 import { CheckpointInspector } from './features/checkpoint/CheckpointInspector'
+import { ForecastPanel, NoForecastNotice } from './features/forecast/ForecastPanel'
+import { useForecastHour } from './features/forecast/forecastHour'
 import { MapLegend } from './features/map/MapLegend'
 import { MapView } from './features/map/MapView'
 import { RouteResults } from './features/routes/RouteResults'
@@ -15,10 +17,13 @@ export default function App() {
   const analysis = useAnalysis()
   const result = analysis.state.status === 'success' ? analysis.state.result : null
   const selection = useRouteSelection(result)
+  // The slider and the map share the hour outside React state, so moving the slider
+  // never re-renders this component or the map.
+  const forecastHour = useForecastHour(result)
 
   return (
     <div className="flex h-dvh w-full flex-col md:flex-row">
-      <div className="max-h-[45dvh] shrink-0 md:h-full md:max-h-none md:w-[380px]">
+      <div className="max-h-[45dvh] shrink-0 md:h-full md:max-h-none md:w-95">
         <TripPanel analysis={analysis}>
           <RouteResults
             status={analysis.state.status}
@@ -38,14 +43,25 @@ export default function App() {
             onSelectCheckpoint={selection.selectCheckpoint}
           />
         )}
+        {result !== null && (
+          <>
+            {/* The legend and the slider share the bottom of the map: side by side on wide
+                screens, stacked on phones, so they never overlap. */}
+            <div className="pointer-events-none absolute inset-x-3 bottom-8 z-10 flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+              <MapLegend result={result} />
+              <ForecastPanel result={result} forecastHour={forecastHour} />
+            </div>
+            <NoForecastNotice result={result} forecastHour={forecastHour} />
+          </>
+        )}
         <MapView
           result={result}
           selectedRouteId={selection.route?.route_id ?? null}
           selectedCheckpointId={selection.checkpoint?.checkpoint_id ?? null}
+          forecastHour={forecastHour}
           onSelectRoute={selection.selectRoute}
           onSelectCheckpoint={selection.selectCheckpoint}
         />
-        {result !== null && <MapLegend result={result} />}
       </main>
     </div>
   )

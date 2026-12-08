@@ -4,6 +4,7 @@ import {
   formatDuration,
   formatEta,
   formatHour,
+  formatHoursAfter,
   formatMiles,
   formatPercent,
   formatRate,
@@ -26,6 +27,17 @@ describe('result formatting', () => {
   it('shows a UTC forecast hour in the origin time zone', () => {
     expect(formatHour('2026-12-08T19:00:00Z', 'America/Denver')).toBe('12:00 PM MST')
     expect(formatHour('2026-12-08T20:00:00Z', 'America/Chicago')).toBe('2:00 PM CST')
+  })
+
+  it('shows a slider time as hours after departure and the clock time in the origin zone', () => {
+    expect(formatHoursAfter('2026-12-08T08:00:00-07:00', 0, 'America/Denver')).toBe('+0 h · Tue, Dec 8, 8:00 AM MST')
+    expect(formatHoursAfter('2026-12-08T08:00:00-07:00', 6, 'America/Denver')).toBe('+6 h · Tue, Dec 8, 2:00 PM MST')
+    expect(formatHoursAfter('2026-12-08T08:00:00-07:00', 48, 'America/Chicago')).toBe('+48 h · Thu, Dec 10, 9:00 AM CST')
+  })
+
+  it('adds real hours across a daylight-saving change', () => {
+    // 24 h after noon on the Saturday is 1 PM on the Sunday: clocks moved forward that night.
+    expect(formatHoursAfter('2027-03-13T12:00:00-07:00', 24, 'America/Denver')).toBe('+24 h · Sun, Mar 14, 1:00 PM MDT')
   })
 
   it('rejects a time it cannot read', () => {
