@@ -23,6 +23,8 @@ export interface AnalyzeTripRequest {
   departure_time: string
   load_weight_lb: number
   checkpoint_interval_miles: CheckpointIntervalMiles
+  /** Approximate US hours-of-service rest stops in the ETAs (DEV-28). */
+  include_rest_breaks: boolean
 }
 
 /** One weather cell of the plan, in the order Open-Meteo answers it. */

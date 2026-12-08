@@ -5,11 +5,11 @@ frontend types are generated from; tests validate every response against it.
 Coordinates are ``[lon, lat]`` (GeoJSON order) everywhere in the response.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from trips.domain.eta import TruckPosition
+from trips.domain.eta import RestStop, TruckPosition
 from trips.domain.forecast_hour import hour_for_hourly_total, hour_for_instantaneous
 from trips.domain.models import LatLon, WeatherSample
 from trips.domain.ranking import RouteSummary
@@ -33,13 +33,14 @@ def analysis_json(analysis: TripAnalysis) -> dict[str, Any]:
             "departure_time": _time(request.departure),
             "load_weight_lb": request.load_weight_lb,
             "checkpoint_interval_miles": request.checkpoint_interval_miles,
+            "include_rest_breaks": request.include_rest_breaks,
         },
         "recommendation": {
             "route_id": analysis.recommendation.route_id,
             "label": analysis.recommendation.label,
             "reason": analysis.recommendation.reason,
         },
-        "routes": [_route(route) for route in analysis.routes],
+        "routes": [_route(route, request.departure) for route in analysis.routes],
         "corridor": {
             "hours": [_utc(hour) for hour in corridor.hours_utc],
             "points": [_coordinates(point) for point in corridor.points],
@@ -58,7 +59,7 @@ def _endpoint(endpoint: TripEndpoint) -> dict[str, Any]:
     return {"label": endpoint.label, "lat": endpoint.position.lat, "lon": endpoint.position.lon}
 
 
-def _route(result: RouteResult) -> dict[str, Any]:
+def _route(result: RouteResult, departure: datetime) -> dict[str, Any]:
     route = result.route
     return {
         "route_id": route.route_id,
@@ -77,6 +78,7 @@ def _route(result: RouteResult) -> dict[str, Any]:
         "summary": _summary(result.summary, result.exceeds_driving_limit),
         "checkpoints": [_checkpoint(c) for c in result.checkpoints],
         "positions_by_hour": [_position(p) for p in result.positions_by_hour],
+        "rest_stops": [_rest_stop(s, departure) for s in result.rest_stops],
     }
 
 
@@ -137,6 +139,17 @@ def _risk(risk: RiskAssessment) -> dict[str, str]:
         "rain": risk_label(risk.rain),
         "snow": risk_label(risk.snow),
         "overall": risk_label(risk.overall),
+    }
+
+
+def _rest_stop(stop: RestStop, departure: datetime) -> dict[str, Any]:
+    # In UTC, then in the departure's offset, as the ETAs are (domain/eta.py).
+    starts_at = departure.astimezone(UTC) + timedelta(seconds=round(stop.starts_after_seconds))
+    return {
+        "kind": stop.kind.value,
+        "start_time": _time(starts_at.astimezone(departure.tzinfo)),
+        "duration_seconds": round(stop.duration_seconds),
+        "distance_from_start_miles": round(stop.distance_from_start_miles, 1),
     }
 
 

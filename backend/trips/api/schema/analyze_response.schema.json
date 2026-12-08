@@ -16,7 +16,8 @@
         "origin_timezone",
         "departure_time",
         "load_weight_lb",
-        "checkpoint_interval_miles"
+        "checkpoint_interval_miles",
+        "include_rest_breaks"
       ],
       "properties": {
         "origin": { "$ref": "#/$defs/TripPlace" },
@@ -24,7 +25,8 @@
         "origin_timezone": { "type": "string", "minLength": 1 },
         "departure_time": { "$ref": "#/$defs/OffsetDateTime" },
         "load_weight_lb": { "type": "number", "exclusiveMinimum": 0, "maximum": 200000 },
-        "checkpoint_interval_miles": { "enum": [10, 25, 50] }
+        "checkpoint_interval_miles": { "enum": [10, 25, 50] },
+        "include_rest_breaks": { "type": "boolean" }
       }
     },
     "recommendation": {
@@ -95,7 +97,8 @@
         "geometry",
         "summary",
         "checkpoints",
-        "positions_by_hour"
+        "positions_by_hour",
+        "rest_stops"
       ],
       "properties": {
         "route_id": { "type": "string", "minLength": 1 },
@@ -104,7 +107,11 @@
         "recommended": { "type": "boolean" },
         "source": { "enum": ["provider", "via_point_alternative", "dev_fixture"] },
         "distance_miles": { "type": "number", "exclusiveMinimum": 0 },
-        "duration_seconds": { "type": "number", "exclusiveMinimum": 0 },
+        "duration_seconds": {
+          "description": "Driving time. arrival_time also includes the rest stops, if any.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "arrival_time": { "$ref": "#/$defs/OffsetDateTime" },
         "eta_method": { "enum": ["provider_sections", "distance_weighted"] },
         "geometry": {
@@ -134,7 +141,26 @@
           "minItems": 49,
           "maxItems": 49,
           "items": { "$ref": "#/$defs/TruckPosition" }
+        },
+        "rest_stops": {
+          "description": "Approximate rest stops in route order; empty unless the trip includes rest breaks.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/RestStop" }
         }
+      }
+    },
+    "RestStop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "start_time", "duration_seconds", "distance_from_start_miles"],
+      "properties": {
+        "kind": {
+          "description": "break: 30 minutes after 8 h of driving; rest: 10 hours after 11 h.",
+          "enum": ["break", "rest"]
+        },
+        "start_time": { "$ref": "#/$defs/OffsetDateTime" },
+        "duration_seconds": { "type": "integer", "exclusiveMinimum": 0 },
+        "distance_from_start_miles": { "$ref": "#/$defs/Miles" }
       }
     },
     "RouteSummary": {

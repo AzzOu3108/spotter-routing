@@ -72,6 +72,31 @@ describe('RouteCards', () => {
     )
   })
 
+  it('adds the trip time with its rest stops when the trip includes them', () => {
+    const stop = { start_time: '2026-12-08T16:00:00-07:00', distance_from_start_miles: 400 }
+    const oneOfEach = variant(ROUTE_1, {
+      duration_seconds: 12 * 3600,
+      rest_stops: [
+        { ...stop, kind: 'break', duration_seconds: 1800 },
+        { ...stop, kind: 'rest', duration_seconds: 36_000 },
+      ],
+    })
+    const twoBreaks = variant(ROUTE_2, {
+      duration_seconds: 20 * 3600,
+      rest_stops: [
+        { ...stop, kind: 'break', duration_seconds: 1800 },
+        { ...stop, kind: 'rest', duration_seconds: 36_000 },
+        { ...stop, kind: 'break', duration_seconds: 1800 },
+      ],
+    })
+    const [first, second, third] = cards([oneOfEach, twoBreaks, ROUTE_3]).buttons
+
+    expect(first).toHaveTextContent('12 h')
+    expect(first).toHaveAccessibleDescription(/^1,000\.0 mi, 12 h\. 22 h 30 min with 1 break and 1 rest\. Recommended /)
+    expect(second).toHaveTextContent('31 h with 2 breaks and 1 rest.')
+    expect(third).not.toHaveTextContent(/with \d+ (break|rest)/)
+  })
+
   it('says "No forecast" for a route without any forecast, never a zero risk', () => {
     const route = variant(ROUTE_1, {}, { average_risk_score: null, forecast_coverage_pct: 0, incomplete: true })
     const [card] = cards([route]).buttons

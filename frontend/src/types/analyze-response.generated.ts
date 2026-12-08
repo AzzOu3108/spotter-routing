@@ -48,6 +48,7 @@ export interface AnalyzeTripResponse {
     departure_time: OffsetDateTime;
     load_weight_lb: number;
     checkpoint_interval_miles: 10 | 25 | 50;
+    include_rest_breaks: boolean;
   };
   recommendation: {
     route_id: string;
@@ -84,6 +85,9 @@ export interface Route {
   recommended: boolean;
   source: "provider" | "via_point_alternative" | "dev_fixture";
   distance_miles: number;
+  /**
+   * Driving time. arrival_time also includes the rest stops, if any.
+   */
   duration_seconds: number;
   arrival_time: OffsetDateTime;
   eta_method: "provider_sections" | "distance_weighted";
@@ -103,6 +107,10 @@ export interface Route {
    * Truck position at departure + 0 h ... + 48 h (49 entries).
    */
   positions_by_hour: TruckPosition[];
+  /**
+   * Approximate rest stops in route order; empty unless the trip includes rest breaks.
+   */
+  rest_stops: RestStop[];
 }
 /**
  * Miles and average risk rounded to 0.1, exactly as ranked.
@@ -172,6 +180,19 @@ export interface TruckPosition {
   coordinates: Coordinates;
   distance_from_start_miles: Miles;
   arrived: boolean;
+}
+/**
+ * This interface was referenced by `AnalyzeTripResponse`'s JSON-Schema
+ * via the `definition` "RestStop".
+ */
+export interface RestStop {
+  /**
+   * break: 30 minutes after 8 h of driving; rest: 10 hours after 11 h.
+   */
+  kind: "break" | "rest";
+  start_time: OffsetDateTime;
+  duration_seconds: number;
+  distance_from_start_miles: Miles;
 }
 /**
  * Heatmap grid: risk_score[point][hour], 0-4, null = no forecast. hours[0] is the departure hour (UTC, rounded down).

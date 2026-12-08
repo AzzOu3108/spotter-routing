@@ -72,6 +72,7 @@ function RouteCard({ route, color, selected, onSelect }: RouteCardProps) {
         <span className="sr-only">
           {formatMiles(summary.total_miles)}, {formatDuration(route.duration_seconds)}.
         </span>{' '}
+        <TimeWithStops route={route} />{' '}
         <Badges route={route} />{' '}
         <span className="mt-2 grid grid-cols-3 gap-x-2 gap-y-1 text-xs">
           <Stat label="No Travel" value={formatMiles(summary.no_travel_miles)} alert={summary.no_travel_miles > 0} />{' '}
@@ -93,6 +94,25 @@ function Stat({ label, value, alert = false }: { label: string; value: string; a
       <span className={alert ? 'font-semibold text-red-700' : 'text-slate-800'}>{value}</span>
     </span>
   )
+}
+
+/** The trip time with the rest stops, when the trip includes rest breaks (DEV-28). */
+function TimeWithStops({ route }: { route: Route }) {
+  const stops = route.rest_stops
+  if (stops.length === 0) return null
+  const stopped = stops.reduce((sum, stop) => sum + stop.duration_seconds, 0)
+  const breaks = stops.filter((stop) => stop.kind === 'break').length
+  const rests = stops.length - breaks
+  const parts = [plural(breaks, 'break'), plural(rests, 'rest')].filter((part) => part !== '')
+  return (
+    <span className="mt-1 block text-xs text-slate-600">
+      {formatDuration(route.duration_seconds + stopped)} with {parts.join(' and ')}.
+    </span>
+  )
+}
+
+function plural(count: number, noun: string): string {
+  return count === 0 ? '' : `${count} ${noun}${count === 1 ? '' : 's'}`
 }
 
 function Badges({ route }: { route: Route }) {

@@ -60,9 +60,13 @@ Request (places come from `/api/geocode/`):
   "destination": {"label": "Denver, CO", "lat": 39.7392, "lon": -104.9903},
   "departure_time": "2026-12-08T08:00:00-06:00",
   "load_weight_lb": 35000,
-  "checkpoint_interval_miles": 25
+  "checkpoint_interval_miles": 25,
+  "include_rest_breaks": false
 }
 ```
+
+`include_rest_breaks` is optional and defaults to `false`. When it is `true`, the
+ETAs include approximate rest stops (see `rest_stops` below).
 
 The request is rejected with 400 when:
 
@@ -72,6 +76,7 @@ The request is rejected with 400 when:
 * the departure is more than 15 minutes in the past or more than 7 days ahead;
 * `load_weight_lb` is 0 or less, or above 200,000;
 * `checkpoint_interval_miles` is not 10, 25 or 50;
+* `include_rest_breaks` is anything but JSON `true` or `false` (`"true"` and `1` are refused);
 * `weather_forecasts` is not a list of `{lat, lon, forecast}` objects, or has more items
   than `WEATHER_LOCATION_BUDGET`.
 
@@ -95,6 +100,7 @@ Things to know about the response:
 * `geometry` is simplified for the map (at most 1,500 points). All calculations use the full route.
 * Each checkpoint's `forecast_hours` names the UTC hours its weather was read from: `wind` is the hour nearest the ETA (half past rounds up); `totals` (rain, snow, gusts) is the hour that closes the ETA's hour, because an hourly total stamped T covers T−1h to T.
 * `positions_by_hour[h]` is the truck's position at departure + `h` hours, for the forecast slider.
+* `rest_stops` lists the route's stops when the trip includes rest breaks, and is empty otherwise. Each stop is `{kind, start_time, duration_seconds, distance_from_start_miles}`. A `break` is 30 minutes after 8 hours of driving, and a `rest` is 10 hours after 11; then the cycle repeats. This is an approximation of the US hours-of-service rules, not a compliance plan. `duration_seconds` on the route stays the driving time. `arrival_time`, the checkpoint ETAs, their forecast hours and `positions_by_hour` include the stops (the truck stays put during a stop), and the weather is fetched up to the later arrival.
 * `corridor.risk_score[point][hour]` is a risk score from 0 to 4, or `null`. `corridor.hours[0]` is the departure hour in UTC.
 * `warnings[]` items are `{code, severity, message}`. `severity` is `info`, `warning` or `danger`.
 

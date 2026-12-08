@@ -200,6 +200,26 @@ export function TripForm({ analysis }: { analysis: Analysis }) {
         )}
       </fieldset>
 
+      <div className="flex items-start gap-2">
+        <input
+          id="rest-breaks"
+          type="checkbox"
+          checked={form.includeRestBreaks}
+          onChange={(event) => dispatch({ type: 'restBreaksChanged', include: event.target.checked })}
+          aria-describedby="rest-breaks-note"
+          className="mt-0.5 h-4 w-4 shrink-0 accent-sky-700 focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:outline-none"
+        />
+        <div>
+          <label htmlFor="rest-breaks" className="text-sm font-medium text-slate-800">
+            Include rest breaks
+          </label>
+          <p id="rest-breaks-note" className="text-xs text-slate-500">
+            An approximation of the US hours-of-service rules, not a compliance plan: a 30-minute break after 8 hours of
+            driving and a 10-hour rest after 11.
+          </p>
+        </div>
+      </div>
+
       {(form.formError ?? failure) && (
         <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800 ring-1 ring-red-200">
           {form.formError ?? failure}

@@ -65,6 +65,11 @@ scripts/      The API type generator and its drift test
   rejects a time that doesn't exist on the night clocks move forward. On the night clocks
   move back, a repeated time uses the earlier offset (daylight time). Picking an origin
   in another zone keeps the entered time, reads it in the new zone, and says so.
+- **Rest breaks.** "Include rest breaks" (off by default) sends `include_rest_breaks`
+  in both requests. The note under it says this approximates the US hours-of-service
+  rules (a 30-minute break after 8 hours of driving, a 10-hour rest after 11) and is not a
+  compliance plan. The trucks then stay put during each stop, because their positions
+  come from the backend.
 - **Checks.** The form checks the same rules as the backend, at submit time, so a
   departure that became too old while the form was open is caught. The backend still
   decides: its 400 errors appear next to the matching fields.
@@ -89,7 +94,9 @@ scripts/      The API type generator and its drift test
   average risk and forecast coverage, as the API sends them (already rounded to 0.1,
   never rounded again). Badges: Recommended, Unsafe: No Travel segments, Incomplete
   forecast, Via-point alternative, DEV FIXTURE. Clicking a card selects the route on the
-  map. Travel time reads like the backend's reason ("17 h 6 min").
+  map. Travel time reads like the backend's reason ("17 h 6 min"). With rest breaks, a
+  line under the header gives the trip time with the stops ("22 h 30 min with 1 break
+  and 1 rest."); the header keeps the driving time.
 - **How ranking works.** An expandable list of the ranking rules, with No Travel first
   marked as an implementation decision.
 - **States.** Before the first analysis, a short hint. While analyzing and on failure,

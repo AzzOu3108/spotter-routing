@@ -571,6 +571,96 @@ def test_routes_over_11_hours_get_a_driving_limit_notice(
     assert warning["message"].startswith("Route 1, Route 2, Route 3 need more than 11 hours")
 
 
+# --- Rest breaks (DEV-28) ----------------------------------------------------------------------
+
+HOUR = timedelta(hours=1)
+
+
+def _offset_time(value: str) -> datetime:
+    return datetime.fromisoformat(value)
+
+
+def test_without_the_flag_there_are_no_rest_stops(
+    client: APIClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = _analyze(client, monkeypatch)
+
+    assert data["trip"]["include_rest_breaks"] is False
+    departure = _departure()
+    for route in data["routes"]:
+        assert route["rest_stops"] == []
+        driving = timedelta(seconds=round(route["duration_seconds"]))
+        assert _offset_time(route["arrival_time"]) == departure + driving
+
+
+def test_rest_breaks_add_stops_to_the_arrival_and_later_checkpoints(
+    client: APIClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plain = _analyze(client, monkeypatch)
+    data = _analyze(client, monkeypatch, include_rest_breaks=True)
+
+    assert data["trip"]["include_rest_breaks"] is True
+    departure = _departure()
+    # route_1 drives 14.1 h: a break after 8 h, a rest after 11 h.
+    route, plain_route = data["routes"][0], plain["routes"][0]
+    stops = route["rest_stops"]
+    assert [s["kind"] for s in stops] == ["break", "rest"]
+    assert [s["duration_seconds"] for s in stops] == [1800, 36000]
+    assert _offset_time(stops[0]["start_time"]) == departure + 8 * HOUR
+    assert _offset_time(stops[1]["start_time"]) == departure + 11.5 * HOUR
+    assert 0 < stops[0]["distance_from_start_miles"] < stops[1]["distance_from_start_miles"]
+
+    added = timedelta(minutes=30) + 10 * HOUR
+    assert _offset_time(route["arrival_time"]) == _offset_time(plain_route["arrival_time"]) + added
+    for with_stops, without in zip(route["checkpoints"], plain_route["checkpoints"], strict=True):
+        eta, plain_eta = _offset_time(with_stops["eta"]), _offset_time(without["eta"])
+        if plain_eta <= departure + 8 * HOUR:
+            assert eta == plain_eta
+        elif plain_eta > departure + 11 * HOUR:
+            assert eta == plain_eta + added
+
+
+def test_the_truck_stays_put_during_the_rest(
+    client: APIClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = _analyze(client, monkeypatch, include_rest_breaks=True)
+
+    positions = data["routes"][0]["positions_by_hour"]
+    # The rest runs from +11.5 h to +21.5 h.
+    parked = {p["distance_from_start_miles"] for p in positions[12:22]}
+    assert parked == {data["routes"][0]["rest_stops"][1]["distance_from_start_miles"]}
+    assert positions[22]["distance_from_start_miles"] > positions[21]["distance_from_start_miles"]
+
+
+def test_the_driving_limit_notice_says_the_breaks_are_approximate(
+    client: APIClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    message = _warning(_analyze(client, monkeypatch, include_rest_breaks=True), "driving_limit")[
+        "message"
+    ]
+    assert "include approximate rest breaks" in message
+    assert "not a compliance plan" in message
+
+
+def test_the_weather_reaches_the_latest_arrival_with_its_stops(
+    client: APIClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 45 h of driving: 4 breaks and 4 rests make the arrival 87 h after departure,
+    # beyond the 48-hour corridor.
+    def long(routes: list[Route]) -> list[Route]:
+        return [replace(r, duration_seconds=45 * 3600.0, sections=()) for r in routes]
+
+    _use_routing(monkeypatch, StubRouting(long))
+    weather = FakeWeather()
+    data = _analyze(client, monkeypatch, weather, include_rest_breaks=True)
+
+    arrival = max(_offset_time(r["arrival_time"]) for r in data["routes"])
+    assert arrival == _departure() + 87 * HOUR
+    ((_, _, end),) = weather.calls
+    assert end >= arrival.astimezone(UTC)
+    assert data["routes"][0]["checkpoints"][-1]["risk"]["overall"] != "Unknown"
+
+
 # --- Weather budget and cache ------------------------------------------------------------------
 
 
@@ -779,6 +869,18 @@ def _invalid_cases() -> list[Any]:
     departure = _departure()
     cases: list[tuple[str, dict[str, Any], str, str]] = [
         ("missing origin", {"origin": None}, "origin", "This field may not be null."),
+        (
+            "rest breaks as a string",
+            {"include_rest_breaks": "true"},
+            "include_rest_breaks",
+            "Must be true or false.",
+        ),
+        (
+            "rest breaks as a number",
+            {"include_rest_breaks": 1},
+            "include_rest_breaks",
+            "Must be true or false.",
+        ),
         (
             "origin outside the US",
             {"origin": TORONTO},

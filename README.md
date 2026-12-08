@@ -105,9 +105,9 @@ refuses this mode when `DJANGO_DEBUG` is off. For real routes anywhere in the US
 
 | Where | Command | What runs |
 | --- | --- | --- |
-| `backend/` | `.venv/Scripts/python -m pytest` | 889 tests: domain rules and its import guard, providers (recorded answers, no live calls), API, settings |
+| `backend/` | `.venv/Scripts/python -m pytest` | 929 tests: domain rules and its import guard, providers (recorded answers, no live calls), API, settings |
 | `backend/` | `.venv/Scripts/ruff check . && .venv/Scripts/mypy` | Lint, and strict type checking of the domain, providers and services |
-| `frontend/` | `npm test` | 307 tests (Vitest, Testing Library) |
+| `frontend/` | `npm test` | 333 tests (Vitest, Testing Library) |
 | `frontend/` | `npm run typecheck && npm run lint && npm run build` | TypeScript, oxlint, production build |
 
 More: [backend/README.md](backend/README.md) (API, errors, production and the Render
@@ -129,7 +129,8 @@ curl -X POST http://localhost:8000/api/trips/analyze/ \
        "destination": {"label": "Denver, CO", "lat": 39.7392, "lon": -104.9903},
        "departure_time": "2026-12-10T08:00:00-06:00",
        "load_weight_lb": 35000,
-       "checkpoint_interval_miles": 25}'
+       "checkpoint_interval_miles": 25,
+       "include_rest_breaks": false}'
 ```
 
 Without `weather_forecasts`, the server fetches the weather itself. The response
@@ -178,7 +179,7 @@ rule**. The code marks each one `IMPLEMENTATION DECISION` where it is applied.
 | How are checkpoints numbered? | The start is 0, the checkpoint at k × interval is k, and the destination takes the next number. | `domain/checkpoints.py` |
 | How many miles does a checkpoint stand for? | The midpoint rule: from halfway to the previous checkpoint to halfway to the next. The miles add up exactly to the route's length. | `domain/checkpoints.py` |
 | How is the arrival time estimated? | From TomTom's per-section travel times along the route, so slow and fast stretches count. If those are missing or malformed, by distance at the route's average speed. | `domain/eta.py`, `providers/routing/tomtom_parser.py` |
-| Are rest breaks included? | No: continuous driving. A route over 11 hours of driving (the FMCSA limit) gets a notice. | `domain/eta.py` |
+| Are rest breaks included? | Not by default: continuous driving, and a route over 11 hours of driving (the FMCSA limit) gets a notice. Ticking "Include rest breaks" adds an approximation of the US hours-of-service rules: a 30-minute break after 8 hours of driving, a 10-hour rest after 11, then the cycle again. A stop is added only if driving goes on after it. The checkpoint ETAs, their forecast hours, the arrival and the truck markers all include the stops. This is an approximation, not a compliance plan: the 14-hour duty window, the 60/70-hour weekly limits and where a truck can actually park are not modelled. | `domain/eta.py` |
 | Which forecast hour applies at 14:20? | Rain and snow are hourly totals, and a value stamped 15:00 covers 14:00–15:00, so 14:20 uses 15:00. Wind is instantaneous and uses the nearest hour (14:30 rounds up). Hours outside the forecast stay Unknown; no neighbouring hour is substituted. | `domain/forecast_hour.py` |
 | Whose distance counts? | TomTom's reported distance. The route line is scaled to it, so checkpoint miles match what the card shows. | `domain/geo.py` |
 
@@ -249,8 +250,11 @@ rule**. The code marks each one `IMPLEMENTATION DECISION` where it is applied.
 
 ## Known limitations
 
-- **No Hours-of-Service breaks.** Arrival times assume continuous driving. Routes over
-  11 hours of driving say so.
+- **Hours-of-Service breaks are approximate and optional.** By default, arrival times
+  assume continuous driving, and routes over 11 hours of driving say so. "Include rest
+  breaks" adds a 30-minute break after 8 hours of driving and a 10-hour rest after 11.
+  It does not model the 14-hour duty window, the weekly limits, or where to stop, so it
+  is not a compliance plan.
 - **Truck restrictions** are only what TomTom applies for truck mode, weight and
   commercial status. Height, hazmat and bridge limits are not sent.
 - **Forecast stand-ins.** Rain risk uses `rain + showers` as an hourly rate. Snow risk

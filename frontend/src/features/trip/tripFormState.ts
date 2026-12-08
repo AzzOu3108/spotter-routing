@@ -38,6 +38,7 @@ export interface TripFormState {
   /** Digits only; shown with thousands separators. */
   loadWeight: string
   interval: CheckpointIntervalMiles
+  includeRestBreaks: boolean
   /** Set when a new origin changes how the departure time is read. */
   zoneNotice: string | null
   /** Client errors are shown only after the first submit attempt. */
@@ -53,6 +54,7 @@ export type TripFormAction =
   | { type: 'departureChanged'; departure: Partial<LocalDeparture> }
   | { type: 'loadWeightChanged'; text: string }
   | { type: 'intervalChanged'; interval: CheckpointIntervalMiles }
+  | { type: 'restBreaksChanged'; include: boolean }
   | { type: 'submitAttempted' }
   | { type: 'serverRejected'; fields: Record<string, string[]>; message: string }
 
@@ -63,6 +65,7 @@ export const initialTripForm: TripFormState = {
   departureZone: null,
   loadWeight: '',
   interval: DEFAULT_INTERVAL,
+  includeRestBreaks: false,
   zoneNotice: null,
   showClientErrors: false,
   serverErrors: {},
@@ -94,6 +97,8 @@ export function tripFormReducer(state: TripFormState, action: TripFormAction): T
       return { ...withoutServerError(state, 'loadWeight'), loadWeight: action.text.replace(/\D/g, '') }
     case 'intervalChanged':
       return { ...withoutServerError(state, 'interval'), interval: action.interval }
+    case 'restBreaksChanged':
+      return { ...state, includeRestBreaks: action.include }
     case 'submitAttempted':
       return { ...state, showClientErrors: true, formError: null }
     case 'serverRejected': {
@@ -170,6 +175,7 @@ export function checkTrip(state: TripFormState, now: DateTime): TripCheck {
       departure_time: departureIso,
       load_weight_lb: Number(state.loadWeight),
       checkpoint_interval_miles: state.interval,
+      include_rest_breaks: state.includeRestBreaks,
     },
   }
 }

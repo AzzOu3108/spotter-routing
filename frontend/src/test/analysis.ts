@@ -74,6 +74,7 @@ function route(index: number, coordinates: [number, number][], specs: Checkpoint
     },
     checkpoints: checkpoints(routeId, specs),
     positions_by_hour: positions(coordinates, specs[specs.length - 1]?.miles ?? 0, 50_000 + index * 1_000),
+    rest_stops: [],
   }
 }
 
@@ -176,6 +177,7 @@ export const ANALYSIS: AnalyzeTripResponse = {
     departure_time: '2026-12-08T08:00:00-07:00',
     load_weight_lb: 35000,
     checkpoint_interval_miles: 25,
+    include_rest_breaks: false,
   },
   recommendation: { route_id: 'route_1', label: 'Route 1', reason: 'Fewest miles in high-risk weather.' },
   routes: [ROUTE_1, ROUTE_2, ROUTE_3],

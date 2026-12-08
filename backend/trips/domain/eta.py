@@ -34,10 +34,11 @@ class EtaMethod(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class DrivingTimeline:
-    """Cumulative driving time against cumulative distance along one route.
+    """Cumulative time since departure against cumulative distance along one route.
 
     Between two entries the truck is assumed to move at constant speed, so a
-    timeline with only the start and the end is the distance-weighted fallback.
+    timeline with only the start and the end is the distance-weighted fallback. A
+    stretch of zero distance is a stop (see ``with_rest_stops``).
     """
 
     method: EtaMethod
@@ -111,7 +112,8 @@ def build_timeline(route: Route) -> DrivingTimeline:
     This is an approximation (it assumes constant speed) and is reported as
     ``distance_weighted``.
 
-    IMPLEMENTATION DECISION (spec v1.1 §H): continuous driving, no rest breaks.
+    IMPLEMENTATION DECISION (spec v1.1 §H): continuous driving, no rest breaks. The
+    optional rest-break mode adds them with ``with_rest_stops`` (DEV-28).
     """
     total_miles, total_seconds = route.distance_miles, route.duration_seconds
     section_miles = sum(s.distance_miles for s in route.sections)
@@ -174,10 +176,91 @@ def truck_position_at(
 def exceeds_driving_limit(route: Route) -> bool:
     """True when the route needs more than 11 hours of driving.
 
-    IMPLEMENTATION DECISION (spec v1.1 §H): ETAs assume continuous driving; routes
-    over the FMCSA 11-hour driving limit get a notice in the UI instead.
+    IMPLEMENTATION DECISION (spec v1.1 §H): by default ETAs assume continuous
+    driving; routes over the FMCSA 11-hour driving limit get a notice in the UI.
     """
     return route.duration_seconds > MAX_DRIVING_HOURS * 3600
+
+
+class RestKind(StrEnum):
+    BREAK = "break"
+    REST = "rest"
+
+
+# IMPLEMENTATION DECISION (DEV-28, spec v1.1 §H): an approximation of the FMCSA
+# hours-of-service rules for the optional "Include rest breaks" mode. A 30-minute
+# break after 8 hours of driving, a 10-hour rest after 11, then the cycle restarts.
+# The 14-hour on-duty window and the 60/70-hour weekly limits are not modelled.
+BREAK_AFTER_DRIVING_SECONDS = 8 * 3600
+BREAK_SECONDS = 30 * 60
+REST_AFTER_DRIVING_SECONDS = MAX_DRIVING_HOURS * 3600
+REST_SECONDS = 10 * 3600
+
+
+@dataclass(frozen=True, slots=True)
+class RestStop:
+    """A stop the truck makes on the way: where, when (after departure) and how long."""
+
+    kind: RestKind
+    distance_from_start_miles: float
+    starts_after_seconds: float  # elapsed since departure, earlier stops included
+    duration_seconds: float
+
+
+def rest_schedule(driving_seconds: float) -> tuple[tuple[RestKind, float], ...]:
+    """The stops a drive of ``driving_seconds`` needs, by driving time before each.
+
+    A stop is only needed when driving goes on after it: a drive of exactly 8 hours
+    arrives without a break, one of exactly 11 hours without the rest.
+    """
+    _require_non_negative("driving time", driving_seconds)
+    schedule: list[tuple[RestKind, float]] = []
+    shift_start = 0.0
+    while True:
+        for kind, after in (
+            (RestKind.BREAK, BREAK_AFTER_DRIVING_SECONDS),
+            (RestKind.REST, REST_AFTER_DRIVING_SECONDS),
+        ):
+            at = shift_start + after
+            if at >= driving_seconds:
+                return tuple(schedule)
+            schedule.append((kind, at))
+        shift_start += REST_AFTER_DRIVING_SECONDS
+
+
+def with_rest_stops(timeline: DrivingTimeline) -> tuple[DrivingTimeline, tuple[RestStop, ...]]:
+    """The timeline with the rest stops inserted, and the stops.
+
+    Each stop is a stretch of zero distance, so the functions above need no change:
+    a checkpoint at a stop's mile is reached before the stop, the truck stays put
+    during it, and the arrival includes every stop. ``timeline`` must be a driving
+    timeline without stops.
+    """
+    durations = {RestKind.BREAK: BREAK_SECONDS, RestKind.REST: REST_SECONDS}
+    pending = list(rest_schedule(timeline.total_seconds))
+    miles, seconds = timeline.cumulative_miles, timeline.cumulative_seconds
+    out_miles, out_seconds = [0.0], [0.0]
+    stops: list[RestStop] = []
+    added = 0.0
+    for i in range(1, len(miles)):
+        while pending and pending[0][1] < seconds[i]:
+            kind, at = pending.pop(0)
+            # seconds[i - 1] <= at < seconds[i]: the stop falls in this stretch.
+            fraction = (at - seconds[i - 1]) / (seconds[i] - seconds[i - 1])
+            mile = miles[i - 1] + fraction * (miles[i] - miles[i - 1])
+            if at > seconds[i - 1]:
+                out_miles.append(mile)
+                out_seconds.append(at + added)
+            stops.append(RestStop(kind, mile, at + added, durations[kind]))
+            added += durations[kind]
+            out_miles.append(mile)
+            out_seconds.append(at + added)
+        out_miles.append(miles[i])
+        out_seconds.append(seconds[i] + added)
+    return (
+        DrivingTimeline(timeline.method, tuple(out_miles), tuple(out_seconds)),
+        tuple(stops),
+    )
 
 
 def _scaled_cumulative(values: list[float], scale: float, total: float) -> tuple[float, ...]:

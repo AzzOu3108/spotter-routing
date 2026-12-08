@@ -71,6 +71,17 @@ class JsonNumberField(serializers.FloatField):
         return float(super().to_internal_value(data))
 
 
+class JsonBooleanField(serializers.BooleanField):
+    """A JSON ``true`` or ``false``. Strings and numbers are refused, not converted."""
+
+    default_error_messages = {"invalid": "Must be true or false."}
+
+    def to_internal_value(self, data: Any) -> bool:
+        if not isinstance(data, bool):
+            self.fail("invalid")
+        return data
+
+
 class TripPlaceSerializer(serializers.Serializer[dict[str, Any]]):
     """A place picked from the suggestions: ``{"label", "lat", "lon"}``.
 
@@ -124,6 +135,8 @@ class AnalyzeTripRequestSerializer(serializers.Serializer[dict[str, Any]]):
             "invalid_choice": "Checkpoint interval must be 10, 25 or 50 miles",
         },
     )
+    # DEV-28: approximate rest breaks in the ETAs; off when left out.
+    include_rest_breaks = JsonBooleanField(required=False, default=False)
 
     weather_forecasts = SuppliedForecastSerializer(many=True, required=False)
 
@@ -172,6 +185,7 @@ class AnalyzeTripRequestSerializer(serializers.Serializer[dict[str, Any]]):
             departure=data["departure_time"],
             load_weight_lb=data["load_weight_lb"],
             checkpoint_interval_miles=int(data["checkpoint_interval_miles"]),
+            include_rest_breaks=data["include_rest_breaks"],
         )
 
     def supplied_forecasts(self) -> dict[LatLon, object] | None:
