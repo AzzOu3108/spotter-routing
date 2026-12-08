@@ -52,8 +52,9 @@ export default function App() {
         {result !== null && (
           <>
             {/* The legend and the slider share the bottom of the map: side by side on wide
-                screens, stacked on phones, so they never overlap. */}
-            <div className="pointer-events-none absolute inset-x-3 bottom-8 z-10 flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+                screens, stacked on phones, so they never overlap. Below them is room for
+                the map's credits, which wrap to two lines on a phone. */}
+            <div className="pointer-events-none absolute inset-x-3 bottom-14 z-10 flex flex-col gap-2 md:bottom-8 md:flex-row md:items-end md:justify-between">
               <MapLegend ref={legend} result={result} />
               <ForecastPanel ref={forecastPanel} result={result} forecastHour={forecastHour} />
             </div>

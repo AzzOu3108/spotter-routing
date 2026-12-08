@@ -11,3 +11,11 @@
     @apply bg-slate-50 font-sans text-slate-900 antialiased;
   }
 }
+
+/* The map's credits, Open-Meteo's included (CC BY 4.0), must never be hidden. They sit
+   above the legend and the slider (z-10), which share the bottom of the map, and below
+   an open checkpoint panel (z-20), which the user closes when done. Scoped to the map so
+   it outranks MapLibre's own z-index whatever order the two style sheets load in. */
+.maplibregl-map .maplibregl-ctrl-bottom-right {
+  z-index: 15;
+}
