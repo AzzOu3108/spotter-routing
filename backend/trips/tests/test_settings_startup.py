@@ -8,10 +8,14 @@ from pathlib import Path
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
-def _load_settings(extra_env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def _load_settings(
+    extra_env: dict[str, str],
+    code: str = "from django.conf import settings; print(settings.DEBUG)",
+) -> subprocess.CompletedProcess[str]:
+    """Run ``code`` after ``django.setup()`` in a fresh process with ``extra_env``."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("DJANGO_", "ALLOWED_HOSTS"))}
     env.update(extra_env)
-    code = "import django; django.setup(); from django.conf import settings; print(settings.DEBUG)"
+    code = "import django; django.setup()\n" + code
     return subprocess.run(
         [sys.executable, "-c", code],
         cwd=BACKEND_DIR,
@@ -75,3 +79,24 @@ def test_tomtom_without_an_api_key_fails_at_startup() -> None:
 
     assert result.returncode != 0
     assert "ROUTING_API_KEY must be set when ROUTING_PROVIDER=tomtom" in result.stderr
+
+
+def test_production_redirects_to_https_except_the_health_check() -> None:
+    # A platform's health check may use plain HTTP inside its network (DEV-34).
+    code = "\n".join(
+        [
+            "from django.test import Client",
+            "client = Client(HTTP_HOST='example.com')",
+            "print(client.get('/api/health/').status_code)",
+            "print(client.get('/').status_code)",
+            "print(client.get('/api/health/', secure=True)['Strict-Transport-Security'])",
+        ]
+    )
+
+    result = _load_settings(PRODUCTION_ENV, code)
+
+    assert result.returncode == 0, result.stderr
+    health, page, hsts = result.stdout.splitlines()
+    assert health == "200"
+    assert page == "301"
+    assert hsts == "max-age=3600; includeSubDomains"

@@ -32,7 +32,7 @@ Vite copies every `VITE_` value into the public bundle.
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Development server with hot reload |
-| `npm run build` | Type-check, then build the production bundle into `dist/` |
+| `npm run build` | Type-check, then build the production bundle into `dist/`. Django serves it in production ([../backend/README.md](../backend/README.md#production)). |
 | `npm run preview` | Serve the built `dist/` locally |
 | `npm run typecheck` | TypeScript only |
 | `npm run lint` | oxlint |

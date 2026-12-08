@@ -12,6 +12,7 @@ from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 from config.env import env_bool, env_int, env_list, env_str
+from spa.build import is_hashed_asset
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -35,12 +36,21 @@ ALLOWED_HOSTS = env_list(ENV, "ALLOWED_HOSTS", default=["localhost", "127.0.0.1"
 
 if not DEBUG:
     SECURE_SSL_REDIRECT = env_bool(ENV, "DJANGO_SECURE_SSL_REDIRECT", default=True)
-    SECURE_HSTS_SECONDS = env_int(ENV, "DJANGO_SECURE_HSTS_SECONDS", default=0)
+    # Starts at one hour; raise it once the site is known to stay on HTTPS.
+    SECURE_HSTS_SECONDS = env_int(ENV, "DJANGO_SECURE_HSTS_SECONDS", default=3600)
     SECURE_HSTS_INCLUDE_SUBDOMAINS = SECURE_HSTS_SECONDS > 0
+    # A platform's health check may call the app over plain HTTP from inside its
+    # network; it must get 200, not a redirect to HTTPS.
+    SECURE_REDIRECT_EXEMPT = [r"^api/health/$"]
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     # Most PaaS hosts terminate TLS at a proxy and forward this header.
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# HSTS preload binds a whole domain and its subdomains to HTTPS for months, and a shared
+# hosting subdomain can't be submitted to the preload list. A deliberate choice, not an
+# oversight.
+SILENCED_SYSTEM_CHECKS = ["security.W021"]
 
 # --- Application -------------------------------------------------------------------
 
@@ -52,10 +62,13 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "rest_framework",
     "trips",
+    "spa",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Serves the frontend build (WHITENOISE_ROOT) before any view runs.
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -91,6 +104,18 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 
+# --- Frontend (production build) --------------------------------------------------------
+
+# In production Django serves the React build on the API's origin (DEV-34): WhiteNoise
+# serves its files at the root URL, and spa.views returns index.html for page paths.
+# In development Vite serves the app, and the build may not exist. There is no
+# collectstatic: the API has no static files of its own (no admin, JSON renderer only).
+FRONTEND_DIST_DIR = Path(
+    env_str(ENV, "FRONTEND_DIST_DIR", default=str(BASE_DIR.parent / "frontend" / "dist"))
+)
+WHITENOISE_ROOT = FRONTEND_DIST_DIR if FRONTEND_DIST_DIR.is_dir() else None
+WHITENOISE_IMMUTABLE_FILE_TEST = is_hashed_asset
+
 # --- Django REST framework ---------------------------------------------------------------
 
 REST_FRAMEWORK = {
@@ -106,7 +131,9 @@ REST_FRAMEWORK = {
 
 # --- Cache ------------------------------------------------------------------------------
 
-# In-process cache for provider responses (spec v1.1 §F). Per worker; revisit when hosting.
+# In-process cache for provider responses (spec v1.1 §F). Each gunicorn worker process has
+# its own copy (gunicorn.conf.py): a forecast cached by one worker is fetched again by
+# another. Threads within a worker share it.
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
