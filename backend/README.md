@@ -169,6 +169,11 @@ then the app. After that it answers at normal speed. The free plan has 0.1 CPU a
   good (`max-age` of 10 years, `immutable`). The page itself (`index.html`) is `no-cache`, so a new deploy shows
   up on the next visit. The image holds gzip copies of the build, and WhiteNoise sends
   them to browsers that accept gzip.
+* **Compression.** API responses are gzipped for browsers that accept it
+  (`GZipMiddleware`). The Chicago to Denver analysis goes from about 180 KB to about
+  40 KB. Responses under 200 bytes, such as the health check, are sent as they are. The
+  BREACH attack needs a secret in a compressed response next to text the attacker
+  chooses; these responses carry no CSRF token, session, cookie or key.
 * **Health check.** `GET /api/health/` calls no provider and is exempt from the HTTPS
   redirect, so a host's plain-HTTP health check gets 200, not 301.
 * **In-memory cache.** Forecasts and geocoding answers are cached in each gunicorn worker
