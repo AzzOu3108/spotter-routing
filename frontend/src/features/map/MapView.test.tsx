@@ -182,6 +182,34 @@ describe('MapView', () => {
     expect(map.getLayer(LAYER.label)).toBeUndefined()
   })
 
+  it('credits Open-Meteo in the attribution control, in full on wide maps', () => {
+    render(<MapView {...props()} />)
+    const control = MapLibreMap.instances[0]!.options.attributionControl as Record<string, unknown>
+
+    // Unset, MapLibre adds the ⓘ button that folds the credits only on maps 640 px wide or less.
+    expect(control).not.toHaveProperty('compact')
+    const credit = document.createElement('div')
+    credit.innerHTML = String(control.customAttribution)
+    const link = credit.querySelector('a')!
+    expect(credit.textContent).toBe('Weather data by Open-Meteo.com')
+    expect(link.getAttribute('href')).toBe('https://open-meteo.com/')
+    expect(link.getAttribute('rel')).toBe('noopener')
+  })
+
+  it('keeps the same map, and so its credits, when the base map fails', () => {
+    render(<MapView {...props()} />)
+    const map = MapLibreMap.instances[0]!
+    const control = map.options.attributionControl
+
+    act(() => map.emit('error'))
+    act(() => map.emit('style.load'))
+
+    // The credit belongs to the control, not the style: swapping the style keeps it.
+    expect(MapLibreMap.instances).toEqual([map])
+    expect(map.removed).toBe(false)
+    expect(map.options.attributionControl).toBe(control)
+  })
+
   it('redraws the overlay on a new style, without moving the map', () => {
     const { map, rerender } = setup()
     rerender({ selectedRouteId: 'route_2' })

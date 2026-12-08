@@ -185,3 +185,12 @@ The base map uses the OpenFreeMap "positron" style. It needs no API key and has 
 limit, but it comes with no uptime guarantee. MapLibre shows the required attribution.
 If tiles fail to load, the page keeps working and shows a notice over the map. To change
 the style or the starting view, edit `src/lib/config.ts`.
+
+The credit line also has "Weather data by Open-Meteo.com", linked to open-meteo.com
+(`OPEN_METEO_ATTRIBUTION` in `src/lib/config.ts`). Open-Meteo's data is CC BY 4.0, which
+requires a link next to anywhere the weather is shown. The credit is part of the map's
+attribution control, not the style, so it stays when the plain fallback style replaces a
+failed base map. The credits are shown in full on maps wider than 640 px. On narrower
+ones they start open and an ⓘ button folds them away and back. They are drawn above the
+legend and the slider (`src/index.css`), and on phones those panels sit higher, to leave
+room for the credits' two lines.

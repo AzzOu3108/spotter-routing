@@ -235,8 +235,10 @@ rule**. The code marks each one `IMPLEMENTATION DECISION` where it is applied.
   - The free API is for non-commercial use (no ads, no subscriptions) and is limited per
     IP address: 600 calls a minute, 5,000 an hour, 10,000 a day. Each location counts as
     a call.
-  - Its data is CC BY 4.0 and must be credited next to the weather. The map's credit is
-    being added in DEV-36.
+  - Its data is CC BY 4.0 and must be credited next to the weather. The map's credit
+    line has "Weather data by Open-Meteo.com", linked to open-meteo.com. It stays when
+    the base map fails. On maps 640 px wide or less, an ⓘ button folds the credits away
+    and back.
 - **OpenFreeMap** (base map, "positron" style). No key and no view limit, and no uptime
   guarantee either. The map shows the OpenMapTiles and OpenStreetMap credits. If the
   tiles fail, routes and weather are drawn on a plain background.

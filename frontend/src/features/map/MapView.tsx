@@ -3,7 +3,7 @@ import { MapLibreMap, NavigationControl, Popup, setWorkerUrl } from 'maplibre-gl
 import type { MapMouseEvent } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
-import { MAP_STYLE_URL, US_VIEW } from '../../lib/config'
+import { MAP_STYLE_URL, OPEN_METEO_ATTRIBUTION, US_VIEW } from '../../lib/config'
 import { prefersReducedMotion } from '../../lib/motion'
 import type { AnalyzeTripResponse, Checkpoint, RiskLabel } from '../../types/api'
 import type { ForecastHour } from '../forecast/forecastHour'
@@ -87,7 +87,10 @@ export function MapView({
         style: MAP_STYLE_URL,
         center: US_VIEW.center,
         zoom: US_VIEW.zoom,
-        attributionControl: { compact: true },
+        // No `compact` setting: MapLibre keeps the credits in full on a map wider than
+        // 640 px. On a narrower one they start open and an ⓘ button folds them away
+        // and back.
+        attributionControl: { customAttribution: OPEN_METEO_ATTRIBUTION },
       })
     } catch {
       // The browser refused to create the map (no WebGL): report it from here, where
