@@ -1,5 +1,6 @@
 # --- Private planning material (kept local, not shared with reviewers) ---
 docs/*.pdf
+docs/loom-outline.md
 CLAUDE.md
 .claude/
 .playwright-mcp/
