@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon'
 import { type Ref, useId, useMemo, useState, useSyncExternalStore } from 'react'
 import { formatHour, formatHoursAfter, formatMiles } from '../../lib/format'
+import { WIDE_SCREEN, useMediaQuery } from '../../lib/useMediaQuery'
 import type { AnalyzeTripResponse, Route } from '../../types/api'
 import { HEAT_LEVELS } from '../map/corridorHeat'
 import { RISK_STYLES, routeColor } from '../map/risk'
@@ -16,9 +17,6 @@ interface ForecastPanelProps extends ForecastProps {
   ref?: Ref<HTMLElement>
 }
 
-/** Wide screens show the panel's details at once; phones keep the map in view. */
-const WIDE_SCREEN = '(min-width: 768px)'
-
 /**
  * The 0-48 h forecast slider, with what the heatmap shows at that hour and where each
  * truck is. Only this panel re-renders while the slider moves; the map follows the
@@ -28,7 +26,10 @@ export function ForecastPanel({ result, forecastHour, ref }: ForecastPanelProps)
   const { hour, total, missingNow, noForecastNow } = useForecastAt(result, forecastHour)
   const { corridor, trip } = result
   const routes = useMemo(() => routesWithColours(result.routes), [result.routes])
-  const [showDetails, setShowDetails] = useState(() => window.matchMedia?.(WIDE_SCREEN).matches ?? true)
+  const wide = useMediaQuery(WIDE_SCREEN, true)
+  // Wide screens show the details at once; phones keep the map in view. Only the start
+  // follows the screen: after that the details stay as the user left them.
+  const [showDetails, setShowDetails] = useState(wide)
   const sliderId = useId()
   const notesId = useId()
   const weatherId = useId()
@@ -111,11 +112,11 @@ export function ForecastPanel({ result, forecastHour, ref }: ForecastPanelProps)
         )}
       </div>
 
-      <p className="text-slate-600">
-        Route ranking and checkpoint risks use each checkpoint's ETA forecast and don't change with this slider.
-      </p>
+      {wide && <RankingNote />}
 
       <div id={detailsId} hidden={!showDetails} className="flex flex-col gap-1.5 border-t border-slate-200 pt-1.5">
+        {/* On a phone the note waits with the details, so the panel leaves the map in view. */}
+        {!wide && <RankingNote />}
         <ul aria-label="Trucks at this hour" className="flex flex-col gap-0.5">
           {routes.map(({ route, color }) => (
             <li key={route.route_id} className="flex items-center gap-1.5">
@@ -151,10 +152,19 @@ export function ForecastPanel({ result, forecastHour, ref }: ForecastPanelProps)
   )
 }
 
+function RankingNote() {
+  return (
+    <p className="text-slate-600">
+      Route ranking and checkpoint risks use each checkpoint's ETA forecast and don't change with this slider.
+    </p>
+  )
+}
+
 /**
- * Over the middle of the map when no corridor point has a forecast at the hour, so a
- * blank corridor reads as "no data", never as "no risk". The panel says it too, for
- * screen readers.
+ * Over the map when no corridor point has a forecast at the hour, so a blank corridor
+ * reads as "no data", never as "no risk". The panel says it too, for screen readers.
+ * In the middle on wide screens; a quarter of the way down on a phone, clear of the
+ * panels at the bottom and of the checkpoint sheet.
  */
 export function NoForecastNotice({ result, forecastHour }: ForecastProps) {
   const { hour, noForecastNow } = useForecastAt(result, forecastHour)
@@ -162,7 +172,7 @@ export function NoForecastNotice({ result, forecastHour }: ForecastProps) {
   return (
     <p
       aria-hidden
-      className="pointer-events-none absolute top-1/2 left-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-md bg-amber-50/95 px-4 py-2 text-sm font-medium text-amber-900 shadow ring-1 ring-amber-200"
+      className="pointer-events-none absolute top-1/4 left-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-md bg-amber-50/95 px-4 py-2 text-sm font-medium text-amber-900 shadow ring-1 ring-amber-200 md:top-1/2"
     >
       No forecast available at +{hour} h
     </p>

@@ -17,8 +17,8 @@ export const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/positron'
  * shown. The weather is drawn on the map, so the credit goes in the map's attribution
  * control, which keeps it when the base map fails and the plain style replaces it.
  */
-export const OPEN_METEO_ATTRIBUTION =
-  '<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>'
+export const OPEN_METEO_URL = 'https://open-meteo.com/'
+export const OPEN_METEO_ATTRIBUTION = `<a href="${OPEN_METEO_URL}" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>`
 
 /** The contiguous US, used before any trip is shown. */
 export const US_VIEW = { center: [-98.6, 39.8] as [number, number], zoom: 3.6 }

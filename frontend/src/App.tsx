@@ -8,6 +8,7 @@ import { RouteResults } from './features/routes/RouteResults'
 import { useRouteSelection } from './features/routes/useRouteSelection'
 import { TripPanel } from './features/trip/TripPanel'
 import { useAnalysis } from './features/trip/useAnalysis'
+import { WIDE_SCREEN, useMediaQuery } from './lib/useMediaQuery'
 
 /**
  * Full-screen layout: the side panel on the left (on top on narrow screens) and the
@@ -25,6 +26,11 @@ export default function App() {
   const inspectorPanel = useRef<HTMLElement>(null)
   const legend = useRef<HTMLElement>(null)
   const forecastPanel = useRef<HTMLElement>(null)
+  // On a phone the open checkpoint panel is a sheet over the bottom of the map, where
+  // the legend and the slider are: they step aside (state kept) so the keyboard never
+  // reaches controls hidden under it.
+  const wide = useMediaQuery(WIDE_SCREEN, true)
+  const bottomPanelsAside = !wide && selection.checkpoint !== null
 
   return (
     <div className="flex h-dvh w-full flex-col md:flex-row">
@@ -54,7 +60,10 @@ export default function App() {
             {/* The legend and the slider share the bottom of the map: side by side on wide
                 screens, stacked on phones, so they never overlap. Below them is room for
                 the map's credits, which wrap to two lines on a phone. */}
-            <div className="pointer-events-none absolute inset-x-3 bottom-14 z-10 flex flex-col gap-2 md:bottom-8 md:flex-row md:items-end md:justify-between">
+            <div
+              hidden={bottomPanelsAside}
+              className="pointer-events-none absolute inset-x-3 bottom-14 z-10 flex flex-col gap-2 md:bottom-8 md:flex-row md:items-end md:justify-between"
+            >
               <MapLegend ref={legend} result={result} />
               <ForecastPanel ref={forecastPanel} result={result} forecastHour={forecastHour} />
             </div>

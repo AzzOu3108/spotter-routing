@@ -213,6 +213,46 @@ describe('App', () => {
     expect(moves()).toHaveLength(2)
   })
 
+  it('on a phone, moves the legend and the slider aside while the checkpoint sheet is open', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    healthy()
+    const user = userEvent.setup()
+    render(<App />)
+    act(() => theMap().emit('style.load'))
+    await compareRoutes(user)
+    const slider = await screen.findByRole('slider', { name: /Hours after departure/ })
+    fireEvent.change(slider, { target: { value: '12' } })
+    expect(screen.getByRole('button', { name: 'Legend' })).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Inspect checkpoints' }))
+    expect(screen.getByRole('heading', { name: /Checkpoint 1 of/ })).toBeVisible()
+    // Hidden, not removed: the keyboard cannot reach them under the sheet.
+    expect(slider).not.toBeVisible()
+    expect(screen.getByRole('button', { name: 'Legend', hidden: true })).not.toBeVisible()
+    await user.tab()
+    await user.tab()
+    await user.tab()
+    expect(document.activeElement).not.toBe(slider)
+
+    await user.keyboard('{Escape}')
+    expect(slider).toBeVisible()
+    expect(slider).toHaveValue('12')
+    expect(screen.getByRole('button', { name: 'Legend' })).toBeVisible()
+  })
+
+  it('keeps the legend and the slider beside an open checkpoint on a wide screen', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 768px)' }))
+    healthy()
+    const user = userEvent.setup()
+    render(<App />)
+    act(() => theMap().emit('style.load'))
+    await compareRoutes(user)
+
+    await user.click(await screen.findByRole('button', { name: 'Inspect checkpoints' }))
+    expect(screen.getByRole('slider', { name: /Hours after departure/ })).toBeVisible()
+    expect(screen.getByRole('region', { name: 'Map legend' })).toBeVisible()
+  })
+
   it('moves the forecast through 49 hours without re-rendering the map or calling the server', async () => {
     const fetchMock = healthy()
     const user = userEvent.setup()

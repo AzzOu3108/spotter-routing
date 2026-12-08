@@ -180,12 +180,23 @@ describe('ForecastPanel', () => {
     expect(screen.getByRole('button', { name: 'Show details' })).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('list', { name: 'Trucks at this hour' })).not.toBeInTheDocument()
     expect(slider).toBeVisible()
-    expect(screen.getByText(/don't change with this slider/)).toBeVisible()
     slideTo(30)
     expect(screen.getByText('1 of 4 corridor points has no forecast at this hour.')).toBeVisible()
+    // The note on what the slider does not change waits with the details.
+    expect(screen.queryByText(/don't change with this slider/)).not.toBeVisible()
 
     await user.click(screen.getByRole('button', { name: 'Show details' }))
     expect(screen.getByRole('list', { name: 'Trucks at this hour' })).toBeVisible()
+    expect(screen.getByText(/don't change with this slider/)).toBeVisible()
+  })
+
+  it('keeps the note on what the slider does not change in view on a wide screen, details or not', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 768px)' }))
+    const user = userEvent.setup()
+    setup()
+
+    await user.click(screen.getByRole('button', { name: 'Hide details' }))
+    expect(screen.getByText(/don't change with this slider/)).toBeVisible()
   })
 })
 

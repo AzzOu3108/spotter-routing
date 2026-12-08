@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ANALYSIS } from '../../test/analysis'
 import { MapLegend } from './MapLegend'
 import { ROUTE_COLORS } from './risk'
@@ -9,7 +10,54 @@ function legend() {
   return within(screen.getByRole('region', { name: 'Map legend' }))
 }
 
+afterEach(() => vi.unstubAllGlobals())
+
 describe('MapLegend', () => {
+  it('is shown at once on a wide screen, with no button', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 768px)' }))
+    render(<MapLegend result={ANALYSIS} />)
+
+    expect(screen.getByRole('region', { name: 'Map legend' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Legend' })).not.toBeInTheDocument()
+  })
+
+  it('waits behind a button on a phone, so the map stays in view', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    const user = userEvent.setup()
+    render(<MapLegend result={ANALYSIS} />)
+    const toggle = screen.getByRole('button', { name: 'Legend' })
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('region', { name: 'Map legend' })).not.toBeInTheDocument()
+
+    await user.click(toggle)
+    const region = screen.getByRole('region', { name: 'Map legend' })
+    expect(region).toBeVisible()
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(toggle).toHaveAttribute('aria-controls', region.id)
+    expect(within(region).getByText('No Travel')).toBeVisible()
+
+    await user.click(toggle)
+    expect(screen.queryByRole('region', { name: 'Map legend' })).not.toBeInTheDocument()
+  })
+
+  it('closes with Escape on a phone, the focus staying on its button', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    const user = userEvent.setup()
+    render(<MapLegend result={ANALYSIS} />)
+    const toggle = screen.getByRole('button', { name: 'Legend' })
+
+    await user.tab()
+    expect(toggle).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('region', { name: 'Map legend' })).toBeVisible()
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('region', { name: 'Map legend' })).not.toBeInTheDocument()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveFocus()
+  })
+
   it('names every risk level in words, Unknown as "No forecast"', () => {
     const items = legend()
       .getAllByRole('list')[0]!

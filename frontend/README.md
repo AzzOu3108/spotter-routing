@@ -111,9 +111,14 @@ scripts/      The API type generator and its drift test
   Numbers appear from zoom 7.
 - **Hover and click.** Hovering names the route or the checkpoint's risk in words.
   Clicking a checkpoint opens its panel: distance, ETA, wind, rain and snow with their
-  risks, gusts (display only), and the forecast hours used. All times are in the
-  origin's time zone. The forecast hours come from the API's `forecast_hours`: the
-  nearest hour for wind, and the hourly total covering the ETA for rain, snow and gusts.
+  risks, gusts (display only), the forecast hours used, and the Open-Meteo credit. All
+  times are in the origin's time zone. The forecast hours come from the API's
+  `forecast_hours`: the nearest hour for wind, and the hourly total covering the ETA for
+  rain, snow and gusts.
+- **Checkpoint panel layout.** A card at the map's top-left on wide screens. Below 768 px
+  it is a sheet over the bottom half of the map, and the legend and slider step aside
+  (hidden, state kept) while it is open, so the keyboard never reaches controls under it.
+  Either way only the middle scrolls: the heading and Previous / Next stay in reach.
 - **Keyboard.** The map is a canvas, so "Inspect checkpoints" (the next Tab stop after
   the form) opens the selected route's first checkpoint. Previous and Next move along
   the route, and Escape closes the panel and returns focus to the button.
@@ -125,8 +130,9 @@ scripts/      The API type generator and its drift test
   - The panels are measured where they are on screen when the selection changes, not
     from hard-coded sizes, so a taller panel or a collapsed slider counts as it is.
   - With reduced motion, the map jumps instead of easing.
-  - On a phone the open panel covers nearly the whole map. If less than 64 × 64 px is
-    left uncovered, the map stays put: moving it under the panel would show nothing.
+  - On a phone the open sheet leaves the top half of the map, and the checkpoint is
+    moved there. If less than 64 × 64 px were ever left uncovered, the map would stay
+    put: moving it under a panel would show nothing.
 - **No base map.** If the style cannot load, the routes and checkpoints are drawn on a
   plain background with a notice. Checkpoint numbers are left out, because the plain
   style has no fonts.
@@ -164,8 +170,14 @@ scripts/      The API type generator and its drift test
   available" shows on the map and in the panel. A trip whose corridor was left out (to
   stay within the weather request limit) says so, and the trucks still move.
 - **Layout.** The checkpoint legend and the slider share the bottom of the map: side by
-  side on wide screens, stacked on phones. On phones the panel's details (trucks and
-  colours) start hidden, behind "Show details".
+  side on wide screens, stacked on phones. Below 768 px (`WIDE_SCREEN` in
+  `src/lib/useMediaQuery.ts`, followed live, so turning a phone sideways re-lays the page):
+  - the legend waits behind a "Legend" button, and Escape closes it again;
+  - the slider panel's details (trucks, colours and the note that ranking does not follow
+    the slider) start hidden, behind "Show details".
+
+  At 390 × 844 this leaves 58% of the map's height uncovered after an analysis, up from
+  20% (DEV-31).
 - **Measured.** Dragging the slider end to end and back held 60 fps (p95 frame 16.9 ms,
   none over 20 ms, no long tasks, no requests): on the live Chicago to Denver corridor
   (98 points) and on a dense 250-point corridor with every level present. Chrome with an
