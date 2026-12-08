@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useRef } from 'react'
+import { type KeyboardEvent, type Ref, useEffect, useRef } from 'react'
 import { RISK_STYLES, riskText } from '../map/risk'
 import type { Checkpoint, RiskLabel, Route } from '../../types/api'
 import { formatEta, formatHour, formatMiles, formatRate, formatSpeed } from '../../lib/format'
@@ -9,6 +9,8 @@ interface CheckpointInspectorProps {
   /** The origin's IANA zone: times are shown in it. */
   zone: string
   onSelectCheckpoint: (checkpointId: string | null) => void
+  /** The open panel, which covers part of the map (the map keeps the checkpoint beside it). */
+  panelRef?: Ref<HTMLElement>
 }
 
 /**
@@ -16,7 +18,7 @@ interface CheckpointInspectorProps {
  * on a canvas, so this is also the keyboard way in: "Inspect checkpoints" opens the
  * first one, Previous and Next move along the route, Escape closes.
  */
-export function CheckpointInspector({ route, checkpoint, zone, onSelectCheckpoint }: CheckpointInspectorProps) {
+export function CheckpointInspector({ route, checkpoint, zone, onSelectCheckpoint, panelRef }: CheckpointInspectorProps) {
   const openButton = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const wasOpen = useRef(false)
@@ -56,6 +58,7 @@ export function CheckpointInspector({ route, checkpoint, zone, onSelectCheckpoin
 
   return (
     <section
+      ref={panelRef}
       aria-labelledby="checkpoint-heading"
       onKeyDown={onKeyDown}
       className="absolute top-3 left-3 z-20 flex max-h-[calc(100%-1.5rem)] w-[min(20rem,calc(100%-1.5rem))] flex-col overflow-y-auto rounded-lg bg-white text-sm text-slate-800 shadow-lg ring-1 ring-slate-200"

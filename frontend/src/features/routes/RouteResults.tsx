@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { prefersReducedMotion } from '../../lib/motion'
 import type { AnalyzeTripResponse } from '../../types/api'
 import type { AnalysisState } from '../trip/useAnalysis'
 import { HowRankingWorks } from './HowRankingWorks'
@@ -24,8 +25,7 @@ export function RouteResults({ status, result, selectedRouteId, onSelectRoute }:
   // so without this the result would be out of sight. Without a result there is no
   // banner, so nothing scrolls.
   useEffect(() => {
-    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-    banner.current?.scrollIntoView?.({ block: 'start', behavior: reduceMotion ? 'auto' : 'smooth' })
+    banner.current?.scrollIntoView?.({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
   }, [result])
 
   return (

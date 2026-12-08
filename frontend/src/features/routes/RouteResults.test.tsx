@@ -130,4 +130,19 @@ describe('RouteResults', () => {
     )
     expect(scroll).toHaveBeenCalledTimes(2)
   })
+
+  it('scrolls smoothly, or jumps when the user prefers reduced motion', () => {
+    const scroll = vi.fn()
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scroll, configurable: true })
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+      vi.unstubAllGlobals()
+    })
+
+    const view = show(ANALYSIS)
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }))
+    view.rerender(<RouteResults status="success" result={withRoutes(2)} selectedRouteId="route_1" onSelectRoute={vi.fn()} />)
+
+    expect(scroll.mock.calls).toEqual([[{ block: 'start', behavior: 'smooth' }], [{ block: 'start', behavior: 'auto' }]])
+  })
 })

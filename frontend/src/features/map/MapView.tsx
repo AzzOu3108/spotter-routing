@@ -2,10 +2,12 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { MapLibreMap, NavigationControl, Popup, setWorkerUrl } from 'maplibre-gl'
 import type { MapMouseEvent } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import { MAP_STYLE_URL, US_VIEW } from '../../lib/config'
-import type { AnalyzeTripResponse, RiskLabel } from '../../types/api'
+import { prefersReducedMotion } from '../../lib/motion'
+import type { AnalyzeTripResponse, Checkpoint, RiskLabel } from '../../types/api'
 import type { ForecastHour } from '../forecast/forecastHour'
+import { type Box, followOffset } from './checkpointFollow'
 import { overlayData } from './overlayData'
 import { BLANK_STYLE, LAYER, addOverlay, applyForecastHour, applySelection, setOverlayData } from './overlayLayers'
 import { riskText } from './risk'
@@ -34,6 +36,11 @@ export interface MapViewProps {
   forecastHour: ForecastHour
   onSelectRoute: (routeId: string) => void
   onSelectCheckpoint: (checkpointId: string) => void
+  /**
+   * Panels drawn over the map. A selected checkpoint under one of them counts as
+   * hidden, and the map moves it beside them.
+   */
+  covers?: readonly RefObject<HTMLElement | null>[]
 }
 
 /**
@@ -41,7 +48,8 @@ export interface MapViewProps {
  * results replace the overlay data once, and selection only restyles it. The forecast
  * slider's hour is followed through a subscription, not a prop change, so moving the
  * slider restyles the corridor and moves the trucks without re-rendering this
- * component. The map fills its parent, so the parent must have a height.
+ * component. A newly selected checkpoint that is off-screen or under a panel is
+ * brought into view. The map fills its parent, so the parent must have a height.
  */
 export function MapView({
   result,
@@ -50,6 +58,7 @@ export function MapView({
   forecastHour,
   onSelectRoute,
   onSelectCheckpoint,
+  covers = NO_COVERS,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
@@ -60,8 +69,11 @@ export function MapView({
 
   // Map events are registered once; they call the latest callbacks through this ref.
   const handlers = useRef({ onSelectRoute, onSelectCheckpoint })
+  // Read when a checkpoint is selected, so a new list does not move the map by itself.
+  const latestCovers = useRef(covers)
   useEffect(() => {
     handlers.current = { onSelectRoute, onSelectCheckpoint }
+    latestCovers.current = covers
   })
 
   useEffect(() => {
@@ -169,6 +181,26 @@ export function MapView({
     applySelection(map, selectedRouteId, selectedCheckpointId)
   }, [selectedRouteId, selectedCheckpointId, styleVersion])
 
+  // A newly selected checkpoint off-screen or under a panel: move the map, keeping the
+  // zoom, so it sits in the middle of the uncovered part. One already in view stays put.
+  // Runs after the panels have rendered, so a panel the selection opened counts.
+  useEffect(() => {
+    const map = mapRef.current
+    const container = containerRef.current
+    const checkpoint = findCheckpoint(result, selectedCheckpointId)
+    if (map === null || container === null || checkpoint === null) return
+    // A map without a size yet has no uncovered area, so nothing moves.
+    const frame = container.getBoundingClientRect()
+    const center: [number, number] = [checkpoint.longitude, checkpoint.latitude]
+    const offset = followOffset(
+      map.project(center),
+      { width: frame.width, height: frame.height },
+      coverBoxes(frame, latestCovers.current),
+    )
+    if (offset === null) return
+    map.easeTo({ center, offset: [offset.x, offset.y], animate: !prefersReducedMotion() })
+  }, [result, selectedCheckpointId])
+
   // Forecast hour: the heatmap's weight follows the slider, at most once per frame. A
   // newly loaded style starts at hour 0, so the current hour is applied to it first.
   useEffect(() => {
@@ -205,6 +237,28 @@ export function MapView({
       )}
     </div>
   )
+}
+
+const NO_COVERS: readonly RefObject<HTMLElement | null>[] = []
+
+function findCheckpoint(result: AnalyzeTripResponse | null, checkpointId: string | null): Checkpoint | null {
+  if (result === null || checkpointId === null) return null
+  for (const route of result.routes) {
+    const checkpoint = route.checkpoints.find((candidate) => candidate.checkpoint_id === checkpointId)
+    if (checkpoint !== undefined) return checkpoint
+  }
+  return null
+}
+
+/** The panels' boxes relative to the map; a panel not shown has no size and covers nothing. */
+function coverBoxes(frame: DOMRect, covers: readonly RefObject<HTMLElement | null>[]): Box[] {
+  return covers.flatMap(({ current }) => {
+    const rect = current?.getBoundingClientRect()
+    if (rect === undefined || rect.width === 0 || rect.height === 0) return []
+    return [
+      { left: rect.left - frame.left, top: rect.top - frame.top, right: rect.right - frame.left, bottom: rect.bottom - frame.top },
+    ]
+  })
 }
 
 /**

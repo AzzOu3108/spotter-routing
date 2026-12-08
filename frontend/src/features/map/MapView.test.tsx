@@ -1,5 +1,5 @@
-import { act, render } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ANALYSIS, CHICAGO, DENVER, ROUTE_1, ROUTE_2, withRoutes } from '../../test/analysis'
 import { MapLibreMap, Marker, Popup } from '../../test/fakeMapLibre'
 import type { AnalyzeTripResponse } from '../../types/api'
@@ -535,6 +535,147 @@ describe('MapView', () => {
       await nextFrame()
 
       expect(Marker.instances.map((marker) => marker.moves.length)).toEqual(moves)
+    })
+  })
+
+  describe('following the selected checkpoint', () => {
+    // The map takes the page right of a 380 px side panel; the checkpoint panel opens
+    // at its top-left, 320 px wide (map pixels 12..332 x 12..612).
+    const MAP_ON_PAGE = { left: 380, top: 0, width: 1000, height: 800 }
+    const PANEL_ON_PAGE = { left: 392, top: 12, width: 320, height: 600 }
+    const IN_VIEW = { x: 600, y: 300 }
+    const UNDER_PANEL = { x: 100, y: 300 }
+    const CHECKPOINT = ROUTE_1.checkpoints[1]!
+    const OTHER = ROUTE_1.checkpoints[2]!
+
+    afterEach(() => vi.unstubAllGlobals())
+
+    function placeOnPage(element: Element, box: { left: number; top: number; width: number; height: number }) {
+      const rect = { ...box, x: box.left, y: box.top, right: box.left + box.width, bottom: box.top + box.height }
+      vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect })
+    }
+
+    /** The map laid out on the page with the panel over it, and the checkpoint at `at` on screen. */
+    function follow(at: { x: number; y: number }, mapOnPage = MAP_ON_PAGE, panelOnPage = PANEL_ON_PAGE) {
+      const panel = document.createElement('section')
+      placeOnPage(panel, panelOnPage)
+      const view = setup({ covers: [{ current: panel }] })
+      placeOnPage(screen.getByTestId('map'), mapOnPage)
+      view.map.screenPosition = () => at
+      const select = (checkpointId: string | null) => view.rerender({ selectedCheckpointId: checkpointId })
+      return { ...view, panel, select }
+    }
+
+    it('leaves the map where it is when the selected checkpoint is in view', () => {
+      const { map, select } = follow(IN_VIEW)
+
+      select(CHECKPOINT.checkpoint_id)
+
+      expect(map.callsOf('easeTo')).toEqual([])
+    })
+
+    it('moves a checkpoint under the panel to the middle of the map beside it, keeping the zoom', () => {
+      const { map, select } = follow(UNDER_PANEL)
+
+      select(CHECKPOINT.checkpoint_id)
+
+      // Uncovered: 356..976 x 24..776, centre (666, 400): 166 px right of the map's centre.
+      expect(map.callsOf('easeTo')).toEqual([
+        ['easeTo', { center: [CHECKPOINT.longitude, CHECKPOINT.latitude], offset: [166, 0], animate: true }],
+      ])
+    })
+
+    it('brings an off-screen checkpoint into view', () => {
+      const { map, select } = follow({ x: -300, y: 1100 })
+
+      select(CHECKPOINT.checkpoint_id)
+
+      expect(map.callsOf('easeTo')).toHaveLength(1)
+    })
+
+    it('jumps instead of animating when the user prefers reduced motion', () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }))
+      const { map, select } = follow(UNDER_PANEL)
+
+      select(CHECKPOINT.checkpoint_id)
+
+      expect(map.callsOf('easeTo')).toEqual([['easeTo', expect.objectContaining({ animate: false })]])
+    })
+
+    it('does not move the map for a checkpoint clicked in view', () => {
+      const { map, props: initial, select } = follow(IN_VIEW)
+      map.renderedFeatures = [
+        { layer: { id: LAYER.checkpoint }, properties: { checkpoint_id: CHECKPOINT.checkpoint_id } },
+      ]
+
+      act(() => map.emit('click', { point: IN_VIEW }))
+      select(CHECKPOINT.checkpoint_id)
+
+      expect(initial.onSelectCheckpoint).toHaveBeenCalledWith(CHECKPOINT.checkpoint_id)
+      expect(map.callsOf('easeTo')).toEqual([])
+    })
+
+    it('moves only when the selected checkpoint changes', () => {
+      const { map, panel, rerender, select } = follow(UNDER_PANEL)
+      select(CHECKPOINT.checkpoint_id)
+
+      act(() => map.setStyle({ version: 8, sources: {}, layers: [] }))
+      act(() => map.emit('style.load'))
+      rerender({ selectedCheckpointId: CHECKPOINT.checkpoint_id, covers: [{ current: panel }] })
+      expect(map.callsOf('easeTo')).toHaveLength(1)
+
+      select(OTHER.checkpoint_id)
+      expect(map.callsOf('easeTo')).toHaveLength(2)
+    })
+
+    it('uses the panels it was given last', () => {
+      const { map, panel, rerender } = follow(UNDER_PANEL)
+      rerender({ covers: [] })
+
+      rerender({ covers: [], selectedCheckpointId: CHECKPOINT.checkpoint_id })
+      expect(map.callsOf('easeTo')).toEqual([])
+
+      rerender({ covers: [{ current: panel }], selectedCheckpointId: OTHER.checkpoint_id })
+      expect(map.callsOf('easeTo')).toHaveLength(1)
+    })
+
+    it('moves a checkpoint into the strip a short panel leaves on a phone', () => {
+      // The map below the side panel, from 384 px down the page; the panel 200 px tall.
+      const phone = { left: 0, top: 384, width: 390, height: 460 }
+      const { map, select } = follow({ x: 100, y: 100 }, phone, { left: 12, top: 396, width: 366, height: 200 })
+
+      select(CHECKPOINT.checkpoint_id)
+
+      // Uncovered: 24..366 x 236..436, centre (195, 336): 106 px below the map's centre.
+      expect(map.callsOf('easeTo')).toEqual([['easeTo', expect.objectContaining({ offset: [0, 106] })]])
+    })
+
+    it('leaves the map alone when the panel leaves no room for the checkpoint, as on a phone', () => {
+      const phone = { left: 0, top: 384, width: 390, height: 460 }
+      const { map, select } = follow({ x: 100, y: 200 }, phone, { left: 12, top: 396, width: 366, height: 436 })
+
+      select(CHECKPOINT.checkpoint_id)
+
+      expect(map.callsOf('easeTo')).toEqual([])
+    })
+
+    it('ignores a panel that is not shown, wherever its empty box is', () => {
+      const { map, panel, select } = follow(UNDER_PANEL)
+      // Right on the checkpoint (map pixels 100, 300), but with no size.
+      placeOnPage(panel, { left: 480, top: 300, width: 0, height: 0 })
+
+      select(CHECKPOINT.checkpoint_id)
+
+      expect(map.callsOf('easeTo')).toEqual([])
+    })
+
+    it('does nothing when the checkpoint closes, or before the map has a size', () => {
+      const { map, select } = follow(UNDER_PANEL, { left: 0, top: 0, width: 0, height: 0 })
+
+      select(CHECKPOINT.checkpoint_id)
+      select(null)
+
+      expect(map.callsOf('easeTo')).toEqual([])
     })
   })
 

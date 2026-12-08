@@ -110,6 +110,16 @@ scripts/      The API type generator and its drift test
 - **Keyboard.** The map is a canvas, so "Inspect checkpoints" (the next Tab stop after
   the form) opens the selected route's first checkpoint. Previous and Next move along
   the route, and Escape closes the panel and returns focus to the button.
+- **The selected checkpoint stays in view.** When the selection changes and the
+  checkpoint is off-screen or under a panel over the map (the checkpoint panel, the
+  legend or the forecast slider), the map eases so the checkpoint sits in the middle
+  of the largest uncovered area, keeping the zoom (`checkpointFollow.ts`). A checkpoint
+  already in view, such as one just clicked, leaves the map where it is.
+  - The panels are measured where they are on screen when the selection changes, not
+    from hard-coded sizes, so a taller panel or a collapsed slider counts as it is.
+  - With reduced motion, the map jumps instead of easing.
+  - On a phone the open panel covers nearly the whole map. If less than 64 × 64 px is
+    left uncovered, the map stays put: moving it under the panel would show nothing.
 - **No base map.** If the style cannot load, the routes and checkpoints are drawn on a
   plain background with a notice. Checkpoint numbers are left out, because the plain
   style has no fonts.
