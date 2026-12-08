@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type Ref, useEffect, useRef } from 'react'
 import { RISK_STYLES, riskText } from '../map/risk'
 import type { Checkpoint, RiskLabel, Route } from '../../types/api'
+import { OPEN_METEO_URL } from '../../lib/config'
 import { formatEta, formatHour, formatMiles, formatRate, formatSpeed } from '../../lib/format'
 
 interface CheckpointInspectorProps {
@@ -17,6 +18,11 @@ interface CheckpointInspectorProps {
  * The selected route's checkpoints, one at a time. The checkpoints on the map are drawn
  * on a canvas, so this is also the keyboard way in: "Inspect checkpoints" opens the
  * first one, Previous and Next move along the route, Escape closes.
+ *
+ * A card at the map's top-left on wide screens. On a phone the card would cover the
+ * whole map, so it is a sheet over the bottom half instead, and the map keeps the
+ * selected checkpoint in the top half. Either way only the middle scrolls: the heading
+ * and Previous / Next stay in reach.
  */
 export function CheckpointInspector({ route, checkpoint, zone, onSelectCheckpoint, panelRef }: CheckpointInspectorProps) {
   const openButton = useRef<HTMLButtonElement>(null)
@@ -61,9 +67,9 @@ export function CheckpointInspector({ route, checkpoint, zone, onSelectCheckpoin
       ref={panelRef}
       aria-labelledby="checkpoint-heading"
       onKeyDown={onKeyDown}
-      className="absolute top-3 left-3 z-20 flex max-h-[calc(100%-1.5rem)] w-[min(20rem,calc(100%-1.5rem))] flex-col overflow-y-auto rounded-lg bg-white text-sm text-slate-800 shadow-lg ring-1 ring-slate-200"
+      className="absolute inset-x-0 bottom-0 z-20 flex max-h-[50%] flex-col rounded-t-lg bg-white text-sm text-slate-800 shadow-lg ring-1 ring-slate-200 md:inset-x-auto md:top-3 md:bottom-auto md:left-3 md:max-h-[calc(100%-1.5rem)] md:w-[min(20rem,calc(100%-1.5rem))] md:rounded-lg"
     >
-      <header className="flex items-start justify-between gap-2 border-b border-slate-200 px-4 py-3">
+      <header className="flex shrink-0 items-start justify-between gap-2 border-b border-slate-200 px-4 py-3">
         <div>
           <h2 id="checkpoint-heading" ref={heading} tabIndex={-1} className="font-semibold text-slate-900 outline-none">
             Checkpoint {index + 1} of {route.checkpoints.length}
@@ -83,7 +89,7 @@ export function CheckpointInspector({ route, checkpoint, zone, onSelectCheckpoin
         </button>
       </header>
 
-      <div className="flex flex-col gap-3 px-4 py-3">
+      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3">
         <RiskBadge label={risk.overall} />
 
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
@@ -124,10 +130,18 @@ export function CheckpointInspector({ route, checkpoint, zone, onSelectCheckpoin
           <p>
             Rain, snow and gusts: {formatHour(hours.totals, zone)}, the hourly total that covers the ETA.
           </p>
+          {/* Open-Meteo's licence (CC BY 4.0) asks for the credit wherever its data is shown;
+              on a phone this panel covers the map's own credit line. */}
+          <p className="mt-1">
+            Weather data by{' '}
+            <a href={OPEN_METEO_URL} target="_blank" rel="noopener" className="text-sky-800 underline underline-offset-2">
+              Open-Meteo.com
+            </a>
+          </p>
         </div>
       </div>
 
-      <footer className="mt-auto flex justify-between gap-2 border-t border-slate-200 px-4 py-2">
+      <footer className="mt-auto flex shrink-0 justify-between gap-2 border-t border-slate-200 px-4 py-2">
         <button
           type="button"
           disabled={previous === undefined}

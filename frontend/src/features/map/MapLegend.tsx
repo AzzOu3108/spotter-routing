@@ -1,12 +1,56 @@
-import type { Ref } from 'react'
+import { type KeyboardEvent, type Ref, useId, useState } from 'react'
+import { WIDE_SCREEN, useMediaQuery } from '../../lib/useMediaQuery'
 import type { AnalyzeTripResponse } from '../../types/api'
 import { RISK_LEVELS, RISK_STYLES, routeColor } from './risk'
 
-/** What the colours on the map mean: checkpoint risk levels and the routes. The parent places it over the map. */
-export function MapLegend({ result, ref }: { result: AnalyzeTripResponse; ref?: Ref<HTMLElement> }) {
+interface MapLegendProps {
+  result: AnalyzeTripResponse
+  ref?: Ref<HTMLElement>
+}
+
+/**
+ * What the colours on the map mean: checkpoint risk levels and the routes. The parent
+ * places it over the map. Wide screens show it at once; on a phone it would cover a
+ * third of the map, so it waits behind a "Legend" button. Escape closes it again.
+ */
+export function MapLegend({ result, ref }: MapLegendProps) {
+  const wide = useMediaQuery(WIDE_SCREEN, true)
+  const [open, setOpen] = useState(false)
+  const legendId = useId()
+
+  if (wide) return <Legend result={result} ref={ref} />
+
+  // The legend has nothing to focus, so the focus is on the button and stays there.
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key === 'Escape' && open) {
+      event.preventDefault()
+      setOpen(false)
+    }
+  }
+
+  return (
+    // The parent only measures the box, so any element's ref will do.
+    <div ref={ref as Ref<HTMLDivElement>} onKeyDown={onKeyDown} className="pointer-events-auto flex w-fit flex-col items-start gap-2">
+      <Legend result={result} id={legendId} hidden={!open} />
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={legendId}
+        onClick={() => setOpen((shown) => !shown)}
+        className="rounded-md bg-white/95 px-3 py-1.5 text-xs font-medium text-slate-800 shadow ring-1 ring-slate-300 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:outline-none"
+      >
+        Legend
+      </button>
+    </div>
+  )
+}
+
+function Legend({ result, ref, id, hidden }: MapLegendProps & { id?: string; hidden?: boolean }) {
   return (
     <section
       ref={ref}
+      id={id}
+      hidden={hidden}
       aria-label="Map legend"
       className="pointer-events-auto w-fit rounded-lg bg-white/95 px-3 py-2 text-xs text-slate-700 shadow ring-1 ring-slate-200"
     >

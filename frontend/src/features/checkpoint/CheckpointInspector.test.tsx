@@ -66,6 +66,16 @@ describe('CheckpointInspector', () => {
     expect(screen.getByText(/Rain, snow and gusts: 1:00 PM MST, the hourly total that covers the ETA/)).toBeVisible()
   })
 
+  it('credits Open-Meteo next to the weather it shows', () => {
+    inspect(1)
+
+    const link = screen.getByRole('link', { name: 'Open-Meteo.com' })
+    expect(link.closest('p')).toHaveTextContent('Weather data by Open-Meteo.com')
+    expect(link).toHaveAttribute('href', 'https://open-meteo.com/')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener')
+  })
+
   it('shows "No forecast" for an Unknown checkpoint, never Low', () => {
     inspect(3)
 
@@ -118,6 +128,8 @@ describe('CheckpointInspector', () => {
     expect(screen.getByRole('heading', { name: 'Checkpoint 1 of 4' })).toHaveFocus()
 
     await user.tab() // close button
+    await user.tab() // the weather credit's link
+    expect(screen.getByRole('link', { name: 'Open-Meteo.com' })).toHaveFocus()
     await user.tab() // Previous is disabled, so Next
     expect(screen.getByRole('button', { name: 'Next →' })).toHaveFocus()
     await user.keyboard('{Enter}')
