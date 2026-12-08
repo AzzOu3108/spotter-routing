@@ -8,6 +8,8 @@ weight and the travel time.
 which sleeps after 15 minutes without visits. The first visit after that waits while it
 wakes up: 25 seconds when measured (2026-12-08), up to about a minute by Render's account.
 
+**Source:** https://github.com/AzzOu3108/spotter-routing
+
 ![Chicago to Denver: three routes, checkpoints coloured by risk, the weather corridor and the forecast slider](docs/images/chicago-to-denver.png)
 
 ## What it does
@@ -270,3 +272,8 @@ docs/images/ Screenshots for this README
 Dockerfile   Builds the frontend, then the Python image that serves everything
 render.yaml  The Render Blueprint (free plan)
 ```
+
+Each change was made on its own branch, named after its issue in the project's tracker
+(`…/dev-11-risk-classification-…`), and merged into `main` by a pull request. Nothing
+is pushed to `main` directly. The merge commits name those branches, so
+`git log --merges --oneline` lists the work issue by issue.
