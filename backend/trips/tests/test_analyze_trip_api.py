@@ -639,6 +639,49 @@ def test_a_repeated_request_is_served_from_the_weather_cache(
     assert second == first
 
 
+# --- Compression (DEV-33) ----------------------------------------------------------------------
+
+
+def test_the_analysis_is_gzipped_for_a_client_that_accepts_it(
+    client: APIClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_weather(monkeypatch, FakeWeather())
+    plain = _post(client, _body())
+    zipped = client.post(URL, _body(), format="json", HTTP_ACCEPT_ENCODING="gzip, deflate, br")
+
+    assert zipped.status_code == 200
+    assert zipped["Content-Encoding"] == "gzip"
+    # Caches must keep the plain and the gzipped answer apart.
+    assert "Accept-Encoding" in zipped["Vary"]
+    data = json.loads(gzip.decompress(zipped.content))
+    jsonschema.validate(data, SCHEMA)
+    assert data["routes"] == plain.json()["routes"]
+    assert len(zipped.content) < len(plain.content) / 3
+
+
+def test_the_analysis_is_plain_for_a_client_that_does_not_accept_gzip(
+    client: APIClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_weather(monkeypatch, FakeWeather())
+
+    response = _post(client, _body())
+
+    assert response.status_code == 200
+    assert not response.has_header("Content-Encoding")
+    jsonschema.validate(response.json(), SCHEMA)
+
+
+def test_an_error_is_gzipped_too_when_it_is_large_enough(client: APIClient) -> None:
+    # Several field errors together pass the middleware's 200-byte threshold.
+    body = _body(load_weight_lb=0, checkpoint_interval_miles=7, departure_time="soon")
+
+    response = client.post(URL, body, format="json", HTTP_ACCEPT_ENCODING="gzip")
+
+    assert response.status_code == 400
+    assert response["Content-Encoding"] == "gzip"
+    assert json.loads(gzip.decompress(response.content))["error"]["code"] == "invalid_request"
+
+
 # --- Routing failures --------------------------------------------------------------------------
 
 

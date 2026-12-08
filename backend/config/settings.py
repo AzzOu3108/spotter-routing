@@ -69,6 +69,12 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     # Serves the frontend build (WHITENOISE_ROOT) before any view runs.
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    # Gzips what the views return (DEV-33): the analysis JSON shrinks about 4x. Below
+    # WhiteNoise, which sends its own pre-built gzip copies of the frontend files.
+    # BREACH needs a secret in a compressed response next to attacker-chosen text; these
+    # responses carry none (no CSRF token, session, cookie or key), only public data and
+    # the request's own input.
+    "django.middleware.gzip.GZipMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
