@@ -13,6 +13,7 @@ from collections.abc import Iterator, Mapping
 from typing import Any
 
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
+from django.core.exceptions import RequestDataTooBig
 from django.http import Http404
 from rest_framework import status
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied
@@ -20,6 +21,7 @@ from rest_framework.response import Response
 from rest_framework.settings import api_settings
 from rest_framework.views import exception_handler
 
+from trips.api.parsers import RequestTooLarge
 from trips.domain.errors import DomainError
 from trips.providers.errors import (
     NoRouteError,
@@ -44,8 +46,9 @@ def error_response(
 def validation_error_response(errors: Mapping[str, Any]) -> Response:
     """400 for a DRF serializer's errors; the message is the first problem found.
 
-    Errors of nested objects get dotted names, such as ``origin.lat``; problems with a
-    nested object as a whole are reported under the object's name (``origin``).
+    Errors of nested objects get dotted names, such as ``origin.lat``; DRF keys the
+    errors of list items by index, so they read ``weather_forecasts.0.lat``. Problems
+    with a nested object as a whole are reported under the object's name (``origin``).
     """
     fields = dict(_flatten(errors))
     first = next(iter(fields.values()), ["Invalid request"])[0]
@@ -75,6 +78,9 @@ def api_exception_handler(exc: Exception, context: Mapping[str, Any]) -> Respons
         exc = NotFound()
     elif isinstance(exc, DjangoPermissionDenied):
         exc = PermissionDenied()
+    elif isinstance(exc, RequestDataTooBig):
+        # Django's own size check, when the body was read before the parser ran.
+        exc = RequestTooLarge()
     if not isinstance(exc, APIException):
         return None
     response = exception_handler(exc, context)

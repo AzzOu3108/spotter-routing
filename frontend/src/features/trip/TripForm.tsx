@@ -234,7 +234,6 @@ function AnalysisProgress({ stage }: { stage: number }) {
           </li>
         ))}
       </ol>
-      <p className="mt-1 text-xs text-slate-500">Progress is estimated.</p>
     </div>
   )
 }

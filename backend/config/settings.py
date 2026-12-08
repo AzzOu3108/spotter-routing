@@ -132,7 +132,8 @@ WHITENOISE_IMMUTABLE_FILE_TEST = is_hashed_asset
 
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
-    "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
+    # JSONParser, plus Django's DATA_UPLOAD_MAX_MEMORY_SIZE limit (2.5 MB), which DRF skips.
+    "DEFAULT_PARSER_CLASSES": ["trips.api.parsers.SizeLimitedJSONParser"],
     # Public, read-only analysis API with no user accounts (spec v1.0 §1).
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],

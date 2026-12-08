@@ -151,7 +151,7 @@ def client() -> APIClient:
 
 
 def _use_weather(monkeypatch: pytest.MonkeyPatch, weather: object) -> None:
-    monkeypatch.setattr("trips.api.views.get_weather_provider", lambda: weather)
+    monkeypatch.setattr("trips.api.views.get_weather_provider", lambda supplied=None: weather)
 
 
 def _use_routing(monkeypatch: pytest.MonkeyPatch, routing: object) -> None:

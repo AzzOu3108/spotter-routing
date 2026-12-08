@@ -9,7 +9,46 @@ and needs no login.
 | --- | --- | --- |
 | GET | `/api/health/` | Uptime check; calls no provider. |
 | GET | `/api/geocode/?q=<text>` | Up to 5 US places for the autocomplete, with their time zones. |
+| POST | `/api/trips/weather-plan/` | The Open-Meteo requests the browser makes for this trip (see below). |
 | POST | `/api/trips/analyze/` | Routes, weather risk at each checkpoint's ETA, ranking and the 0–48 h corridor heatmap. |
+
+### Where the weather comes from
+
+The browser fetches the forecasts from Open-Meteo itself, then sends them with the
+analysis request. Open-Meteo's free tier limits calls per IP address. A free host's
+outgoing addresses are shared with many other apps, so the server's own requests are
+refused (HTTP 429) most of the time, while each visitor's browser has an address of its
+own. Open-Meteo needs no key and allows cross-origin requests.
+
+1. `POST /api/trips/weather-plan/`, with the same body as the analysis. The backend
+   finds the routes and the weather cells along them, and answers with the requests to
+   make:
+
+   ```json
+   {"url": "https://api.open-meteo.com/v1/forecast",
+    "requests": [{"cells": [{"lat": 41.9, "lon": -87.6}, …], "params": {"latitude": "41.9,…", …}}]}
+   ```
+
+   Each request covers up to 200 cells, listed in the order Open-Meteo answers them.
+2. The browser makes the requests. A request that fails is skipped.
+3. `POST /api/trips/analyze/`, with the trip and `weather_forecasts`: one
+   `{lat, lon, forecast}` per cell, where `forecast` is Open-Meteo's answer for that
+   cell (`utc_offset_seconds`, `hourly_units`, `hourly`).
+
+Things to know:
+
+* The routing provider's answers are kept for 10 minutes, so the analysis gets the same
+  routes and cells as the plan without calling TomTom again.
+* The backend checks each supplied forecast like its own: units, hours, and numbers
+  only. A cell that is missing or fails the checks is fetched by the server. If that
+  fails too, the cell is Unknown, and if no cell has a forecast, the analysis says why
+  in a `weather_unavailable` warning.
+* Supplied forecasts are never written to the server's cache, so one visitor's data
+  can't reach another visitor's analysis. A visitor can only change the weather of
+  their own analysis.
+* Without `weather_forecasts`, the server fetches all the weather itself, as before.
+* Chicago to Denver is 239 cells in 2 requests, and the analysis request is about
+  470 KB. Requests over 2.5 MB (`DATA_UPLOAD_MAX_MEMORY_SIZE`) get 413.
 
 ### POST /api/trips/analyze/
 
@@ -32,7 +71,9 @@ The request is rejected with 400 when:
 * `departure_time` has no UTC offset, or an offset that doesn't match the origin's time zone;
 * the departure is more than 15 minutes in the past or more than 7 days ahead;
 * `load_weight_lb` is 0 or less, or above 200,000;
-* `checkpoint_interval_miles` is not 10, 25 or 50.
+* `checkpoint_interval_miles` is not 10, 25 or 50;
+* `weather_forecasts` is not a list of `{lat, lon, forecast}` objects, or has more items
+  than `WEATHER_LOCATION_BUDGET`.
 
 **Response contract.** The 200 response is defined by the JSON Schema in
 [`trips/api/schema/analyze_response.schema.json`](trips/api/schema/analyze_response.schema.json).
@@ -65,11 +106,13 @@ Every error uses the same shape:
 {"error": {"code": "invalid_request", "message": "…", "fields": {"origin.lat": ["…"]}}}
 ```
 
-`fields` is present only for validation errors. Nested fields use dotted names.
+`fields` is present only for validation errors. Nested fields use dotted names, and list
+items their index (`weather_forecasts.0.lat`).
 
 | Status | `code` | When |
 | --- | --- | --- |
 | 400 | `invalid_request`, `parse_error` | Invalid input or malformed JSON. |
+| 413 | `request_too_large` | The request body is over 2.5 MB. |
 | 422 | `no_route` | No truck route exists between the places. |
 | 422 | `cannot_analyze` | Valid input that the analysis can't handle, such as too many checkpoints for the weather budget. |
 | 503 | `provider_unavailable` | The routing provider timed out, is down, or its quota is used up. Try again later. |
@@ -176,10 +219,13 @@ then the app. After that it answers at normal speed. The free plan has 0.1 CPU a
   chooses; these responses carry no CSRF token, session, cookie or key.
 * **Health check.** `GET /api/health/` calls no provider and is exempt from the HTTPS
   redirect, so a host's plain-HTTP health check gets 200, not 301.
-* **In-memory cache.** Forecasts and geocoding answers are cached in each gunicorn worker
+* **In-memory cache.** Forecasts, routes and geocoding answers are cached in each gunicorn worker
   process (`LocMemCache`), not shared between workers, and are lost on restart. A
   second worker may fetch a forecast the first one already has. For one small service
   this costs a few extra weather calls, which is acceptable; a shared cache (Redis) would
-  remove it.
+  remove it. With more than one worker, the analysis may run on another worker than
+  its weather plan and ask TomTom for the routes again. They can differ slightly, and
+  the server then fetches the cells the browser did not. Render runs one worker
+  (`render.yaml`), so this does not happen there.
 * **Database.** None is used. SQLite stays configured only because Django needs one, and
   no migrations are required.

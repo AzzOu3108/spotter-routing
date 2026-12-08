@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { analyzeTrip } from '../../api/trips'
+import { fetchPlannedForecasts } from '../../api/openMeteo'
+import { analyzeTrip, requestWeatherPlan } from '../../api/trips'
 import type { AnalyzeTripRequest, AnalyzeTripResponse } from '../../types/api'
 
 /**
- * What the user sees while the analysis runs. The backend answers in one response and
- * does not report its progress, so these stages are an estimate timed on the client:
- * each starts after a fixed delay, and the last one stays until the answer arrives.
+ * What the user sees while the analysis runs. Each stage is one real step (DEV-35):
+ * the backend finds the routes and plans the weather cells, the browser fetches the
+ * forecasts from Open-Meteo, then the backend scores the routes.
  */
 export const ANALYSIS_STAGES = [
-  { label: 'Finding routes…', startsAfterMs: 0 },
-  { label: 'Fetching forecasts…', startsAfterMs: 1_200 },
-  { label: 'Scoring risk…', startsAfterMs: 2_800 },
+  { label: 'Finding routes…' },
+  { label: 'Fetching forecasts…' },
+  { label: 'Scoring risk…' },
 ] as const
 
 export type AnalysisState =
@@ -33,12 +34,10 @@ export interface Analysis {
 /** Runs trip analyses one at a time: a new run cancels the one still in flight. */
 export function useAnalysis(): Analysis {
   const [state, setState] = useState<AnalysisState>({ status: 'idle' })
-  const current = useRef<{ controller: AbortController; timers: number[] } | null>(null)
+  const current = useRef<AbortController | null>(null)
 
   const stop = useCallback(() => {
-    if (current.current === null) return
-    current.current.timers.forEach((timer) => clearTimeout(timer))
-    current.current.controller.abort()
+    current.current?.abort()
     current.current = null
   }, [])
 
@@ -47,28 +46,29 @@ export function useAnalysis(): Analysis {
   const run = useCallback(
     async (request: AnalyzeTripRequest): Promise<AnalysisOutcome> => {
       stop()
-      const controller = new AbortController()
-      const timers = ANALYSIS_STAGES.slice(1).map((stage, index) =>
-        window.setTimeout(() => setState({ status: 'running', stage: index + 1 }), stage.startsAfterMs),
-      )
-      const mine = { controller, timers }
+      const mine = new AbortController()
       current.current = mine
-      setState({ status: 'running', stage: 0 })
+      const isMine = () => current.current === mine
+      const stage = (index: number) => {
+        if (isMine()) setState({ status: 'running', stage: index })
+      }
 
       try {
-        const result = await analyzeTrip(request, controller.signal)
-        if (current.current !== mine) return { status: 'replaced' }
+        stage(0)
+        const plan = await requestWeatherPlan(request, mine.signal)
+        stage(1)
+        const forecasts = await fetchPlannedForecasts(plan, mine.signal)
+        stage(2)
+        const result = await analyzeTrip({ ...request, weather_forecasts: forecasts }, mine.signal)
+        if (!isMine()) return { status: 'replaced' }
         setState({ status: 'success', result })
         return { status: 'success' }
       } catch (error) {
-        if (current.current !== mine) return { status: 'replaced' }
+        if (!isMine()) return { status: 'replaced' }
         setState({ status: 'failed', error })
         return { status: 'failed', error }
       } finally {
-        if (current.current === mine) {
-          timers.forEach((timer) => clearTimeout(timer))
-          current.current = null
-        }
+        if (isMine()) current.current = null
       }
     },
     [stop],
