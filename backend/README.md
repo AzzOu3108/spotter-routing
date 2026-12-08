@@ -192,8 +192,9 @@ repository root. Render builds the `Dockerfile` and serves it over HTTPS at
 4. Apply. The first build takes a few minutes. Each later commit to `main` deploys again.
 
 **The free plan sleeps.** After 15 minutes without a visit, the service stops. The next
-visit wakes it up, which takes about a minute: the browser shows Render's loading page,
-then the app. After that it answers at normal speed. The free plan has 0.1 CPU and
+visit wakes it up: the browser shows Render's loading page, then the app. Measured on
+2026-12-08 after 18 idle minutes, the first page took 25 s (0.6 s once awake); Render
+says it can take up to about a minute. After that it answers at normal speed. The free plan has 0.1 CPU and
 512 MB of memory. The app runs one gunicorn worker with 4 threads, which used about
 90 MB in a full analysis.
 
