@@ -5,8 +5,8 @@ based on the weather along each route at the time the truck gets there, the load
 weight and the travel time.
 
 **Live app:** https://spotter-routing-7zyi.onrender.com. It runs on Render's free plan,
-which sleeps after 15 minutes without visits; the first visit after that waits about a
-minute while it wakes up.
+which sleeps after 15 minutes without visits. The first visit after that waits while it
+wakes up: 25 seconds when measured (2026-12-08), up to about a minute by Render's account.
 
 ![Chicago to Denver: three routes, checkpoints coloured by risk, the weather corridor and the forecast slider](docs/images/chicago-to-denver.png)
 
@@ -67,8 +67,9 @@ IP address, and the free host's shared address is refused most of the time. Deta
 
 ## Run it locally
 
-You need Python 3.13 or later, Node.js 22.12 or later, and a TomTom API key (free tier,
-no card) unless you use the dev fixture below. Open-Meteo needs no key.
+You need Python 3.13 or later and Node.js 22.12 or later. Open-Meteo needs no key. Real
+routes need a TomTom API key (free tier, no card); without one, the app runs on the dev
+fixture below.
 
 **Backend** (port 8000):
 
@@ -76,7 +77,7 @@ no card) unless you use the dev fixture below. Open-Meteo needs no key.
 cd backend
 python -m venv .venv
 .venv/Scripts/pip install -r requirements-dev.txt   # macOS/Linux: .venv/bin/pip
-cp .env.example .env                                # then set ROUTING_API_KEY
+cp .env.example .env                                # starts in dev-fixture mode
 .venv/Scripts/python manage.py runserver            # macOS/Linux: .venv/bin/python
 ```
 
@@ -90,10 +91,11 @@ npm run dev
 
 Open http://localhost:5173. Vite forwards `/api/...` to Django.
 
-**Without a TomTom key.** In `backend/.env`, set `ROUTING_PROVIDER=fixture` and
-`DJANGO_DEBUG=true`. Routes then come from recorded TomTom answers for a few trips
-(Chicago to Denver, Chicago to Milwaukee), and every result is labelled "DEV FIXTURE".
-The app refuses this mode when `DJANGO_DEBUG` is off.
+**Dev fixture or real routes.** The copied `.env` has `ROUTING_PROVIDER=fixture` and
+`DJANGO_DEBUG=true`: routes come from recorded TomTom answers for two trips (Chicago to
+Denver, Chicago to Milwaukee), and every result is labelled "DEV FIXTURE". The app
+refuses this mode when `DJANGO_DEBUG` is off. For real routes anywhere in the US, set
+`ROUTING_PROVIDER=tomtom` and `ROUTING_API_KEY=<your key>`.
 
 **Tests and checks:**
 
@@ -251,8 +253,8 @@ rule**. The code marks each one `IMPLEMENTATION DECISION` where it is applied.
   Unknown.
 - **Coarser weather on long trips.** The 250-location budget makes the heatmap grid
   coarser as trips get longer. Checkpoints always get their own forecast cell first.
-- **Free hosting.** The service sleeps after 15 idle minutes and takes about a minute to
-  wake. It has 0.1 CPU and 512 MB, and its in-memory caches are lost on restart.
+- **Free hosting.** The service sleeps after 15 idle minutes and takes 25 seconds to a
+  minute to wake. It has 0.1 CPU and 512 MB, and its in-memory caches are lost on restart.
 - **US only**, in English, with US units.
 
 ## Repository layout
