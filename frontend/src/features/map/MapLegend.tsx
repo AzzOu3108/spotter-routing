@@ -1,10 +1,12 @@
+import type { Ref } from 'react'
 import type { AnalyzeTripResponse } from '../../types/api'
 import { RISK_LEVELS, RISK_STYLES, routeColor } from './risk'
 
 /** What the colours on the map mean: checkpoint risk levels and the routes. The parent places it over the map. */
-export function MapLegend({ result }: { result: AnalyzeTripResponse }) {
+export function MapLegend({ result, ref }: { result: AnalyzeTripResponse; ref?: Ref<HTMLElement> }) {
   return (
     <section
+      ref={ref}
       aria-label="Map legend"
       className="pointer-events-auto w-fit rounded-lg bg-white/95 px-3 py-2 text-xs text-slate-700 shadow ring-1 ring-slate-200"
     >

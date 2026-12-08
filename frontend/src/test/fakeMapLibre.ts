@@ -43,6 +43,8 @@ export class MapLibreMap {
   readonly calls: unknown[][] = []
   /** What queryRenderedFeatures returns, filtered by the layers asked for. */
   renderedFeatures: FakeFeature[] = []
+  /** Where a place is on screen, in pixels from the map's top-left corner (what project returns). */
+  screenPosition: (lngLat: [number, number]) => { x: number; y: number } = () => ({ x: 0, y: 0 })
   removed = false
   private readonly canvas = document.createElement('canvas')
 
@@ -127,6 +129,13 @@ export class MapLibreMap {
   }
   fitBounds(bounds: unknown, options: unknown) {
     this.calls.push(['fitBounds', bounds, options])
+  }
+  easeTo(options: unknown) {
+    this.calls.push(['easeTo', options])
+    return this
+  }
+  project(lngLat: [number, number]) {
+    return this.screenPosition(lngLat)
   }
   setStyle(style: unknown, options?: unknown) {
     this.calls.push(['setStyle', style, options])

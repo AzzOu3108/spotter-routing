@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { CheckpointInspector } from './features/checkpoint/CheckpointInspector'
 import { ForecastPanel, NoForecastNotice } from './features/forecast/ForecastPanel'
 import { useForecastHour } from './features/forecast/forecastHour'
@@ -20,6 +21,10 @@ export default function App() {
   // The slider and the map share the hour outside React state, so moving the slider
   // never re-renders this component or the map.
   const forecastHour = useForecastHour(result)
+  // The panels over the map: the map keeps a selected checkpoint out from under them.
+  const inspectorPanel = useRef<HTMLElement>(null)
+  const legend = useRef<HTMLElement>(null)
+  const forecastPanel = useRef<HTMLElement>(null)
 
   return (
     <div className="flex h-dvh w-full flex-col md:flex-row">
@@ -41,6 +46,7 @@ export default function App() {
             checkpoint={selection.checkpoint}
             zone={result.trip.origin_timezone}
             onSelectCheckpoint={selection.selectCheckpoint}
+            panelRef={inspectorPanel}
           />
         )}
         {result !== null && (
@@ -48,8 +54,8 @@ export default function App() {
             {/* The legend and the slider share the bottom of the map: side by side on wide
                 screens, stacked on phones, so they never overlap. */}
             <div className="pointer-events-none absolute inset-x-3 bottom-8 z-10 flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-              <MapLegend result={result} />
-              <ForecastPanel result={result} forecastHour={forecastHour} />
+              <MapLegend ref={legend} result={result} />
+              <ForecastPanel ref={forecastPanel} result={result} forecastHour={forecastHour} />
             </div>
             <NoForecastNotice result={result} forecastHour={forecastHour} />
           </>
@@ -61,6 +67,7 @@ export default function App() {
           forecastHour={forecastHour}
           onSelectRoute={selection.selectRoute}
           onSelectCheckpoint={selection.selectCheckpoint}
+          covers={[inspectorPanel, legend, forecastPanel]}
         />
       </main>
     </div>

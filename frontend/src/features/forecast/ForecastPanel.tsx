@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon'
-import { useId, useMemo, useState, useSyncExternalStore } from 'react'
+import { type Ref, useId, useMemo, useState, useSyncExternalStore } from 'react'
 import { formatHour, formatHoursAfter, formatMiles } from '../../lib/format'
 import type { AnalyzeTripResponse, Route } from '../../types/api'
 import { HEAT_LEVELS } from '../map/corridorHeat'
@@ -12,6 +12,10 @@ interface ForecastProps {
   forecastHour: ForecastHour
 }
 
+interface ForecastPanelProps extends ForecastProps {
+  ref?: Ref<HTMLElement>
+}
+
 /** Wide screens show the panel's details at once; phones keep the map in view. */
 const WIDE_SCREEN = '(min-width: 768px)'
 
@@ -20,7 +24,7 @@ const WIDE_SCREEN = '(min-width: 768px)'
  * truck is. Only this panel re-renders while the slider moves; the map follows the
  * hour on its own (see forecastHour.ts). The parent places it over the map.
  */
-export function ForecastPanel({ result, forecastHour }: ForecastProps) {
+export function ForecastPanel({ result, forecastHour, ref }: ForecastPanelProps) {
   const { hour, total, missingNow, noForecastNow } = useForecastAt(result, forecastHour)
   const { corridor, trip } = result
   const routes = useMemo(() => routesWithColours(result.routes), [result.routes])
@@ -40,8 +44,9 @@ export function ForecastPanel({ result, forecastHour }: ForecastProps) {
 
   return (
     <section
+      ref={ref}
       aria-labelledby={`${sliderId}-heading`}
-      className="pointer-events-auto flex w-full flex-col gap-1.5 rounded-lg bg-white/95 px-3 py-2.5 text-xs text-slate-700 shadow ring-1 ring-slate-200 md:w-[21rem]"
+      className="pointer-events-auto flex w-full flex-col gap-1.5 rounded-lg bg-white/95 px-3 py-2.5 text-xs text-slate-700 shadow ring-1 ring-slate-200 md:w-84"
     >
       <div className="flex items-baseline justify-between gap-2">
         <h2 id={`${sliderId}-heading`} className="text-sm font-semibold text-slate-900">

@@ -6,7 +6,7 @@ import { heatWeight } from './features/map/corridorHeat'
 import { MapView } from './features/map/MapView'
 import { HEAT_LAYERS, LAYER, SOURCE } from './features/map/overlayLayers'
 import { MAP_STYLE_URL } from './lib/config'
-import { ANALYSIS } from './test/analysis'
+import { ANALYSIS, ROUTE_1 } from './test/analysis'
 import { jsonResponse, stubFetch } from './test/api'
 import { MapLibreMap } from './test/fakeMapLibre'
 import { CHICAGO, DENVER } from './test/places'
@@ -41,6 +41,24 @@ async function compareRoutes(user: UserEvent) {
   await user.keyboard('{ArrowDown}{Enter}')
   await user.type(screen.getByLabelText('Load weight'), '35000')
   await user.click(screen.getByRole('button', { name: 'Compare routes' }))
+}
+
+/**
+ * A desktop layout (jsdom has none): the map right of the 380 px side panel, the open
+ * checkpoint panel at its top-left, the legend and the forecast slider at its bottom.
+ */
+function layOutDesktop() {
+  const boxes: [(element: Element) => boolean, { left: number; top: number; width: number; height: number }][] = [
+    [(element) => element.getAttribute('data-testid') === 'map', { left: 380, top: 0, width: 1000, height: 800 }],
+    [(element) => element.getAttribute('aria-labelledby') === 'checkpoint-heading', { left: 392, top: 12, width: 320, height: 600 }],
+    [(element) => element.getAttribute('aria-label') === 'Map legend', { left: 780, top: 640, width: 200, height: 128 }],
+    [(element) => element.querySelector('h2')?.textContent === 'Weather along the corridor', { left: 1032, top: 520, width: 336, height: 248 }],
+  ]
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const box = boxes.find(([matches]) => matches(this))?.[1] ?? { left: 0, top: 0, width: 0, height: 0 }
+    const rect = { ...box, x: box.left, y: box.top, right: box.left + box.width, bottom: box.top + box.height }
+    return { ...rect, toJSON: () => rect }
+  })
 }
 
 function theMap(): MapLibreMap {
@@ -157,6 +175,39 @@ describe('App', () => {
     expect(screen.getByText('Tue, Dec 8, 12:20 PM MST')).toBeVisible() // in the origin's zone, Denver
     expect(theMap().getLayer(LAYER.selectedRing)?.filter).toEqual(['==', ['get', 'checkpoint_id'], 'route_1_cp_001'])
     expect(theMap().callsOf('setData')).toHaveLength(3)
+  })
+
+  it('keeps the checkpoint the user steps to out from under the panels over the map', async () => {
+    healthy()
+    layOutDesktop()
+    const user = userEvent.setup()
+    render(<App />)
+    act(() => theMap().emit('style.load'))
+    await compareRoutes(user)
+    // In map pixels: the start under the checkpoint panel, the next under the legend only,
+    // the third in the open.
+    const onScreen = [
+      { x: 100, y: 300 },
+      { x: 500, y: 700 },
+      { x: 700, y: 300 },
+    ]
+    theMap().screenPosition = ([longitude]) => {
+      const index = ROUTE_1.checkpoints.findIndex((checkpoint) => checkpoint.longitude === longitude)
+      return onScreen[index] ?? { x: -1000, y: -1000 }
+    }
+    const moves = () => theMap().callsOf('easeTo')
+
+    await user.click(screen.getByRole('button', { name: 'Inspect checkpoints' }))
+    // Beside the checkpoint panel and above the slider: the middle of 356..976 x 24..496.
+    expect(moves()).toEqual([
+      ['easeTo', { center: [ROUTE_1.checkpoints[0]!.longitude, ROUTE_1.checkpoints[0]!.latitude], offset: [166, -140], animate: true }],
+    ])
+
+    await user.click(screen.getByRole('button', { name: 'Next →' }))
+    expect(moves()).toHaveLength(2)
+
+    await user.click(screen.getByRole('button', { name: 'Next →' }))
+    expect(moves()).toHaveLength(2)
   })
 
   it('moves the forecast through 49 hours without re-rendering the map or calling the server', async () => {
