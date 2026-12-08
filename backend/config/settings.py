@@ -33,6 +33,12 @@ if not SECRET_KEY:
     SECRET_KEY = "django-insecure-local-development-only-key"  # noqa: S105
 
 ALLOWED_HOSTS = env_list(ENV, "ALLOWED_HOSTS", default=["localhost", "127.0.0.1"] if DEBUG else [])
+# Render sets this to the service's own host name (<name>.onrender.com), which its health
+# check also uses. Reading it means the host name need not be known before the first
+# deploy (DEV-27).
+RENDER_EXTERNAL_HOSTNAME = env_str(ENV, "RENDER_EXTERNAL_HOSTNAME")
+if RENDER_EXTERNAL_HOSTNAME and RENDER_EXTERNAL_HOSTNAME not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
 
 if not DEBUG:
     SECURE_SSL_REDIRECT = env_bool(ENV, "DJANGO_SECURE_SSL_REDIRECT", default=True)

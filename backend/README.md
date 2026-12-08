@@ -121,7 +121,7 @@ repository:
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `DJANGO_SECRET_KEY` | yes | A long random value, such as `secrets.token_urlsafe(50)`. |
-| `ALLOWED_HOSTS` | yes | The app's host name(s), comma-separated. |
+| `ALLOWED_HOSTS` | yes, except on Render | The app's host name(s), comma-separated. On Render, its `RENDER_EXTERNAL_HOSTNAME` is added on its own. |
 | `ROUTING_PROVIDER` | yes | `tomtom`. The `fixture` provider is refused when `DJANGO_DEBUG` is false. |
 | `ROUTING_API_KEY` | yes | The TomTom key. |
 | `PORT` | set by most hosts | Default 8000. |
@@ -131,6 +131,37 @@ repository:
 | `DJANGO_SECURE_HSTS_SECONDS` | no | Default 3600. Raise it once the site is sure to stay on HTTPS. |
 | `FRONTEND_DIST_DIR` | no | The frontend build. Default `../frontend/dist`, where the image puts it. |
 | `WEATHER_LOCATION_BUDGET`, `DJANGO_LOG_LEVEL` | no | As in development. |
+
+### Deploy on Render (free)
+
+The app runs on Render's free plan, set up by [`render.yaml`](../render.yaml) at the
+repository root. Render builds the `Dockerfile` and serves it over HTTPS at
+`https://<service name>.onrender.com`.
+
+1. Sign in at https://render.com with GitHub and give Render access to this repository.
+2. In the Dashboard, choose **New > Blueprint** and pick the repository. Render reads
+   `render.yaml`.
+3. Render asks for two values, stored only in Render:
+   * `DJANGO_SECRET_KEY`: a new random value. To make one:
+     `python -c "import secrets; print(secrets.token_urlsafe(50))"`. Django's deploy
+     check needs at least 50 characters, so Render's own generated value (44) is not used.
+   * `ROUTING_API_KEY`: the TomTom key.
+4. Apply. The first build takes a few minutes. Each later commit to `main` deploys again.
+
+**The free plan sleeps.** After 15 minutes without a visit, the service stops. The next
+visit wakes it up, which takes about a minute: the browser shows Render's loading page,
+then the app. After that it answers at normal speed. The free plan has 0.1 CPU and
+512 MB of memory. The app runs one gunicorn worker with 4 threads, which used about
+90 MB in a full analysis.
+
+**If something goes wrong**
+
+* *Build fails:* the Dashboard's deploy log shows the step. The container refuses to
+  start when `manage.py check --deploy` finds a problem, and the log names it, such as a
+  missing variable.
+* *Every page redirects in a loop:* that would mean the proxy doesn't send
+  `X-Forwarded-Proto`. Set `DJANGO_SECURE_SSL_REDIRECT=false`; Render redirects HTTP to
+  HTTPS itself.
 
 ### Things to know
 

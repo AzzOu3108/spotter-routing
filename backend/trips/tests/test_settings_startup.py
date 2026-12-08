@@ -100,3 +100,23 @@ def test_production_redirects_to_https_except_the_health_check() -> None:
     assert health == "200"
     assert page == "301"
     assert hsts == "max-age=3600; includeSubDomains"
+
+
+def test_render_host_name_is_allowed() -> None:
+    # Render sets RENDER_EXTERNAL_HOSTNAME; its health check uses that host (DEV-27).
+    env = {**PRODUCTION_ENV, "RENDER_EXTERNAL_HOSTNAME": "spotter-routing.onrender.com"}
+    code = "from django.conf import settings; print(','.join(settings.ALLOWED_HOSTS))"
+
+    result = _load_settings(env, code)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "example.com,spotter-routing.onrender.com"
+
+
+def test_without_render_only_the_configured_hosts_are_allowed() -> None:
+    code = "from django.conf import settings; print(','.join(settings.ALLOWED_HOSTS))"
+
+    result = _load_settings(PRODUCTION_ENV, code)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "example.com"

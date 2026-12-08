@@ -1,0 +1,35 @@
+# Render Blueprint (DEV-27): the whole app as one free web service, built from the
+# Dockerfile. Deploy steps: backend/README.md, "Deploy on Render".
+# Spec: https://render.com/docs/blueprint-spec
+#
+# The free plan (0.1 CPU, 512 MB) sleeps after 15 minutes without traffic and takes about
+# a minute to wake up. Accepted for this project (decision of 2026-12-08).
+services:
+  - type: web
+    name: spotter-routing
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # Calls no provider; exempt from the HTTPS redirect (config/settings.py).
+    healthCheckPath: /api/health/
+    autoDeployTrigger: commit
+    envVars:
+      # Render adds its own host name (RENDER_EXTERNAL_HOSTNAME) to ALLOWED_HOSTS.
+      # Asked for once in the Dashboard, like the key below. Not generateValue: Render's
+      # 44-character value fails Django's deploy check (W009 wants 50 or more), and the
+      # container would refuse to start.
+      - key: DJANGO_SECRET_KEY
+        sync: false
+      - key: ROUTING_PROVIDER
+        value: tomtom
+      # The TomTom key: Render asks for it once, in its Dashboard. Never commit it.
+      - key: ROUTING_API_KEY
+        sync: false
+      # One worker process: 0.1 CPU gains nothing from a second, and one process keeps a
+      # single forecast cache. One worker used about 90 MB after a full analysis.
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: GUNICORN_THREADS
+        value: "4"
