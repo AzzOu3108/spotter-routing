@@ -29,6 +29,7 @@ from trips.providers.errors import (
     ProviderError,
     ProviderTimeoutError,
     ProviderUnavailableError,
+    RateLimitedError,
 )
 from trips.providers.routing.base import DEV_FIXTURE_WARNING
 from trips.providers.routing.fixture import FIXTURE_DIR, FixtureRoutingProvider
@@ -444,6 +445,27 @@ def test_weather_outage_returns_routes_with_every_risk_unknown(
     assert {s for row in data["corridor"]["risk_score"] for s in row} == {None}
     assert _warning(data, "weather_unavailable")["severity"] == "warning"
     assert "missing_forecast" not in _codes(data)
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (RateLimitedError("Open-Meteo rate limit reached"), "usage limit has been reached"),
+        (ProviderTimeoutError("Open-Meteo did not answer in time"), "did not answer in time"),
+        (ProviderUnavailableError("Open-Meteo could not be reached"), "could not be reached"),
+        (BadResponseError("Open-Meteo rejected the request (HTTP 400)"), "could not be used"),
+    ],
+)
+def test_the_weather_warning_names_the_kind_of_failure(
+    client: APIClient, monkeypatch: pytest.MonkeyPatch, error: ProviderError, reason: str
+) -> None:
+    # The only clue on a host whose logs are hard to reach (DEV-35).
+    data = _analyze(client, monkeypatch, FakeWeather(error=error))
+
+    message = _warning(data, "weather_unavailable")["message"]
+    assert message.startswith("Weather forecasts are unavailable right now (the weather service")
+    assert reason in message
+    assert "Open-Meteo" not in message  # our words, never the provider's error text
 
 
 def test_at_most_three_routes_are_analysed(

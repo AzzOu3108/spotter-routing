@@ -54,7 +54,13 @@ from trips.domain.ranking import (
 )
 from trips.domain.risk import RiskAssessment, assess_weather
 from trips.domain.simplify import simplify_line
-from trips.providers.errors import NoRouteError, ProviderError
+from trips.providers.errors import (
+    NoRouteError,
+    ProviderError,
+    ProviderTimeoutError,
+    ProviderUnavailableError,
+    RateLimitedError,
+)
 from trips.providers.routing.base import DEV_FIXTURE_WARNING, RoutingProvider
 from trips.providers.weather.base import WeatherProvider
 from trips.services.route_alternatives import TripLeg, add_via_point_alternatives
@@ -219,13 +225,14 @@ def analyze_trip(
     warnings += [TripWarning(WarningCode.WEATHER_GRID, Severity.INFO, w) for w in grid.warnings]
 
     with timer.stage("weather_fetch"):
-        forecasts, weather_failed = _fetch_forecasts(grid, plans, request.departure, weather)
-    if weather_failed:
+        forecasts, weather_failure = _fetch_forecasts(grid, plans, request.departure, weather)
+    if weather_failure is not None:
         warnings.append(
             TripWarning(
                 WarningCode.WEATHER_UNAVAILABLE,
                 Severity.WARNING,
-                "Weather forecasts are unavailable right now, so every risk is Unknown. "
+                f"Weather forecasts are unavailable right now "
+                f"({_weather_failure_reason(weather_failure)}), so every risk is Unknown. "
                 "Routes are shown without a weather comparison; try again later.",
             )
         )
@@ -245,7 +252,7 @@ def analyze_trip(
                 for p, s in zip(plans, summaries, strict=True)
             ]
         )
-    if not weather_failed:
+    if weather_failure is None:
         warnings += _missing_forecast_warnings(checkpoint_results)
     warnings += _safety_warnings(plans, summaries)
 
@@ -316,16 +323,30 @@ def _fetch_forecasts(
     plans: Sequence[_RoutePlan],
     departure: datetime,
     weather: WeatherProvider,
-) -> tuple[list[HourlyForecast | None], bool]:
-    """One forecast (or ``None``) per planned cell, and whether the fetch failed outright."""
+) -> tuple[list[HourlyForecast | None], ProviderError | None]:
+    """One forecast (or ``None``) per planned cell, and the error if the fetch failed outright."""
     longest = max(p.route.duration_seconds for p in plans)
     start, end = forecast_window(departure, longest)
     try:
         by_cell = weather.get_hourly(grid.cells, start, end)
     except ProviderError as exc:
         logger.warning("weather unavailable for the whole analysis: %s", exc)
-        return [None] * len(grid.cells), True
-    return [by_cell.get(cell) for cell in grid.cells], False
+        return [None] * len(grid.cells), exc
+    return [by_cell.get(cell) for cell in grid.cells], None
+
+
+def _weather_failure_reason(error: ProviderError) -> str:
+    """The kind of weather failure, in words of our own (never the provider's text).
+
+    Shown to the user, and the only clue on a host whose logs are hard to reach (DEV-35).
+    """
+    if isinstance(error, RateLimitedError):
+        return "the weather service's usage limit has been reached"
+    if isinstance(error, ProviderTimeoutError):
+        return "the weather service did not answer in time"
+    if isinstance(error, ProviderUnavailableError):
+        return "the weather service could not be reached"
+    return "the weather service sent an answer that could not be used"
 
 
 def _assess_checkpoints(

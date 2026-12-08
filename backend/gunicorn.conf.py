@@ -16,3 +16,6 @@ threads = int(os.environ.get("GUNICORN_THREADS", "4"))
 # frontend gives up after 60 s too.
 timeout = int(os.environ.get("GUNICORN_TIMEOUT", "60"))
 accesslog = "-"
+# gunicorn's control socket (for the gunicornc tool) is not used in a container, and the
+# image's user has no home folder to put it in: "Permission denied: '/home/app'" (DEV-35).
+control_socket_disable = True
