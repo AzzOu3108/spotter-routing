@@ -5,7 +5,7 @@ requires-python = ">=3.13"
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
-testpaths = ["trips/tests"]
+testpaths = ["trips/tests", "spa/tests"]
 python_files = ["test_*.py"]
 addopts = "-ra --strict-markers"
 
@@ -22,7 +22,7 @@ ignore = []
 # assert is the idiom in pytest; subprocess in tests runs only our own interpreter;
 # tests use obvious placeholder secrets to prove redaction; seeded `random` generates
 # reproducible test data, not secrets.
-"trips/tests/**" = ["S101", "S105", "S311", "S603"]
+"**/tests/**" = ["S101", "S105", "S311", "S603"]
 
 [tool.mypy]
 python_version = "3.13"

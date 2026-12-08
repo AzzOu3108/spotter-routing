@@ -88,3 +88,62 @@ python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
 
 Copy `.env.example` to `.env`. With `ROUTING_PROVIDER=fixture` and `DJANGO_DEBUG=true`,
 routes come from recorded responses and are labelled "DEV FIXTURE". Open-Meteo needs no key.
+
+## Production
+
+One service serves everything on one origin, so there is no CORS:
+
+* Django answers `/api/...`.
+* WhiteNoise serves the React build (`frontend/dist`): `/assets/*`, `/favicon.svg`.
+* Any other path without a file extension gets the app's `index.html` (`spa/`).
+
+The repository's [`Dockerfile`](../Dockerfile) builds the frontend, then a Python image
+that runs it with gunicorn. Any host that runs a container can use it.
+
+### Build and run it locally
+
+```bash
+docker build -t spotter-routing .
+docker run --rm -p 8000:8000   -e DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(50))')"   -e ALLOWED_HOSTS=localhost,127.0.0.1   -e ROUTING_PROVIDER=tomtom -e ROUTING_API_KEY=<your TomTom key>   -e DJANGO_SECURE_SSL_REDIRECT=false   spotter-routing
+```
+
+Open http://localhost:8000. `DJANGO_SECURE_SSL_REDIRECT=false` is only for this local
+HTTP run: on a host, TLS ends at the host's proxy and the redirect stays on.
+
+The container first runs `manage.py check --deploy --fail-level WARNING`. It stops,
+before serving anything, if the configuration is unsafe or the frontend build is missing.
+
+### Environment variables
+
+`DJANGO_DEBUG` is false unless set. Set these on the host, never in the image or the
+repository:
+
+| Variable | Required | Notes |
+| --- | --- | --- |
+| `DJANGO_SECRET_KEY` | yes | A long random value, such as `secrets.token_urlsafe(50)`. |
+| `ALLOWED_HOSTS` | yes | The app's host name(s), comma-separated. |
+| `ROUTING_PROVIDER` | yes | `tomtom`. The `fixture` provider is refused when `DJANGO_DEBUG` is false. |
+| `ROUTING_API_KEY` | yes | The TomTom key. |
+| `PORT` | set by most hosts | Default 8000. |
+| `WEB_CONCURRENCY` | no | gunicorn worker processes. Default 2. |
+| `GUNICORN_THREADS` | no | Threads per worker. Default 4: the analysis mostly waits on providers. |
+| `GUNICORN_TIMEOUT` | no | Seconds. Default 60, the same as the frontend's limit for an analysis. |
+| `DJANGO_SECURE_HSTS_SECONDS` | no | Default 3600. Raise it once the site is sure to stay on HTTPS. |
+| `FRONTEND_DIST_DIR` | no | The frontend build. Default `../frontend/dist`, where the image puts it. |
+| `WEATHER_LOCATION_BUDGET`, `DJANGO_LOG_LEVEL` | no | As in development. |
+
+### Things to know
+
+* **Caching.** `/assets/*` files have a content hash in their name and are cached for
+  good (`max-age` of 10 years, `immutable`). The page itself (`index.html`) is `no-cache`, so a new deploy shows
+  up on the next visit. The image holds gzip copies of the build, and WhiteNoise sends
+  them to browsers that accept gzip.
+* **Health check.** `GET /api/health/` calls no provider and is exempt from the HTTPS
+  redirect, so a host's plain-HTTP health check gets 200, not 301.
+* **In-memory cache.** Forecasts and geocoding answers are cached in each gunicorn worker
+  process (`LocMemCache`), not shared between workers, and are lost on restart. A
+  second worker may fetch a forecast the first one already has. For one small service
+  this costs a few extra weather calls, which is acceptable; a shared cache (Redis) would
+  remove it.
+* **Database.** None is used. SQLite stays configured only because Django needs one, and
+  no migrations are required.
