@@ -113,6 +113,7 @@ describe('TripForm', () => {
       departure_time: '2026-12-08T08:00:00-07:00',
       load_weight_lb: 35000,
       checkpoint_interval_miles: 50,
+      include_rest_breaks: false,
     }
     const [planCall] = callsTo(fetchMock, '/api/trips/weather-plan/')
     expect(JSON.parse(planCall!.init.body as string)).toEqual(trip)
@@ -155,12 +156,22 @@ describe('TripForm', () => {
     await user.keyboard('{ArrowRight}')
     expect(screen.getByRole('radio', { name: '50 mi' })).toBeChecked()
     await user.tab()
+    const restBreaks = screen.getByRole('checkbox', { name: 'Include rest breaks' })
+    expect(restBreaks).toHaveFocus()
+    expect(restBreaks).not.toBeChecked()
+    expect(restBreaks).toHaveAccessibleDescription(/approximation of the US hours-of-service rules, not a compliance plan/)
+    await user.keyboard(' ')
+    expect(restBreaks).toBeChecked()
+    await user.tab()
     expect(screen.getByRole('button', { name: 'Compare routes' })).toHaveFocus()
     await user.keyboard('{Enter}')
 
     expect(await screen.findByRole('region', { name: 'Analysis result' })).toBeVisible()
+    const trip = { departure_time: '2026-12-07T12:15:00-07:00', load_weight_lb: 20000, checkpoint_interval_miles: 50, include_rest_breaks: true }
+    const plan = JSON.parse(callsTo(fetchMock, '/api/trips/weather-plan/')[0]!.init.body as string)
+    expect(plan).toMatchObject(trip)
     const body = JSON.parse(callsTo(fetchMock, '/api/trips/analyze/')[0]!.init.body as string)
-    expect(body).toMatchObject({ departure_time: '2026-12-07T12:15:00-07:00', load_weight_lb: 20000, checkpoint_interval_miles: 50 })
+    expect(body).toMatchObject(trip)
   })
 
   it('does not send an incomplete trip, and moves the focus to the first problem', async () => {

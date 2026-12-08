@@ -29,11 +29,13 @@ from trips.domain.corridor import (
 )
 from trips.domain.eta import (
     EtaMethod,
+    RestStop,
     TruckPosition,
     build_timeline,
     estimate_eta,
     exceeds_driving_limit,
     truck_position_at,
+    with_rest_stops,
 )
 from trips.domain.forecast_hour import sample_forecast
 from trips.domain.models import (
@@ -118,6 +120,8 @@ class TripRequest:
     departure: datetime  # aware, in the origin's UTC offset
     load_weight_lb: float
     checkpoint_interval_miles: int
+    # Optional approximate rest breaks in the ETAs (DEV-28); off by default.
+    include_rest_breaks: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +144,7 @@ class RouteResult:
     summary: RouteSummary
     checkpoints: tuple[CheckpointResult, ...]
     positions_by_hour: tuple[TruckPosition, ...]  # departure + 0 h ... + 48 h
+    rest_stops: tuple[RestStop, ...]  # empty unless the request includes rest breaks
 
     @property
     def recommended(self) -> bool:
@@ -172,7 +177,9 @@ class _RoutePlan:
     checkpoints: tuple[Checkpoint, ...]
     etas: tuple[datetime, ...]
     arrival: datetime
+    travel_seconds: float  # departure to arrival, rest stops included
     positions_by_hour: tuple[TruckPosition, ...]
+    rest_stops: tuple[RestStop, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,7 +275,7 @@ def analyze_trip(
         )
     if weather_failure is None:
         warnings += _missing_forecast_warnings(checkpoint_results)
-    warnings += _safety_warnings(plans, summaries)
+    warnings += _safety_warnings(plans, summaries, request.include_rest_breaks)
 
     with timer.stage("corridor"):
         corridor = build_corridor_heatmap(
@@ -289,6 +296,7 @@ def analyze_trip(
                 summary=summary,
                 checkpoints=checkpoints,
                 positions_by_hour=plan.positions_by_hour,
+                rest_stops=plan.rest_stops,
             )
             for plan, summary, checkpoints in zip(plans, summaries, checkpoint_results, strict=True)
         )
@@ -352,13 +360,17 @@ def _plan_trip(
         )
     warnings += [TripWarning(WarningCode.WEATHER_GRID, Severity.INFO, w) for w in grid.warnings]
 
-    longest = max(p.route.duration_seconds for p in plans)
+    # The window must reach the latest arrival, rest stops included.
+    longest = max(p.travel_seconds for p in plans)
     start, end = forecast_window(request.departure, longest)
     return _TripPlan(plans, grid, WeatherPlan(grid.cells, start, end), tuple(warnings))
 
 
 def _plan_route(route: Route, index: int, request: TripRequest) -> _RoutePlan:
     timeline = build_timeline(route)
+    rest_stops: tuple[RestStop, ...] = ()
+    if request.include_rest_breaks:
+        timeline, rest_stops = with_rest_stops(timeline)
     checkpoints = place_checkpoints(route, request.checkpoint_interval_miles)
     departure = request.departure
     return _RoutePlan(
@@ -371,11 +383,13 @@ def _plan_route(route: Route, index: int, request: TripRequest) -> _RoutePlan:
             for c in checkpoints
         ),
         arrival=estimate_eta(timeline, departure, route.distance_miles),
+        travel_seconds=timeline.total_seconds,
         # Truck markers for the forecast slider (spec v1.1 §C): departure + h hours.
         positions_by_hour=tuple(
             truck_position_at(route, timeline, departure, departure + timedelta(hours=h))
             for h in range(HEATMAP_HOURS + 1)
         ),
+        rest_stops=rest_stops,
     )
 
 
@@ -462,7 +476,7 @@ def _missing_forecast_warnings(
 
 
 def _safety_warnings(
-    plans: Sequence[_RoutePlan], summaries: Sequence[RouteSummary]
+    plans: Sequence[_RoutePlan], summaries: Sequence[RouteSummary], include_rest_breaks: bool
 ) -> list[TripWarning]:
     warnings = []
     if all(s.has_no_travel for s in summaries):
@@ -477,13 +491,19 @@ def _safety_warnings(
         )
     long_routes = [p.label for p in plans if exceeds_driving_limit(p.route)]
     if long_routes:
+        timing = (
+            "Arrival times include approximate rest breaks: 30 minutes after 8 hours of "
+            "driving and 10 hours after 11. This approximates the US hours-of-service "
+            "rules; it is not a compliance plan."
+            if include_rest_breaks
+            else "Arrival times assume continuous driving, without the rest breaks drivers "
+            "are required to take."
+        )
         warnings.append(
             TripWarning(
                 WarningCode.DRIVING_LIMIT,
                 Severity.INFO,
-                f"{', '.join(long_routes)} need more than 11 hours of driving. Arrival times "
-                "assume continuous driving, without the rest breaks drivers are required "
-                "to take.",
+                f"{', '.join(long_routes)} need more than 11 hours of driving. {timing}",
             )
         )
     return warnings

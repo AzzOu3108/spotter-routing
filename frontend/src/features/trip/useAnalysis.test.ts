@@ -11,6 +11,7 @@ const REQUEST: AnalyzeTripRequest = {
   departure_time: '2026-12-08T08:00:00-07:00',
   load_weight_lb: 35000,
   checkpoint_interval_miles: 25,
+  include_rest_breaks: false,
 }
 const RESULT = { recommendation: { label: 'Route 1' }, routes: [{}] }
 const OPEN_METEO = 'https://api.open-meteo.com/v1/forecast'

@@ -183,8 +183,16 @@ describe('checkTrip', () => {
         departure_time: '2026-12-08T08:00:00-07:00',
         load_weight_lb: 35000,
         checkpoint_interval_miles: 25,
+        include_rest_breaks: false,
       },
     })
+  })
+
+  it('asks for rest breaks when the box is ticked', () => {
+    const ticked = tripFormReducer(ready, { type: 'restBreaksChanged', include: true })
+    expect(checkTrip(ticked, NOW).request?.include_rest_breaks).toBe(true)
+    const unticked = tripFormReducer(ticked, { type: 'restBreaksChanged', include: false })
+    expect(checkTrip(unticked, NOW).request?.include_rest_breaks).toBe(false)
   })
 
   it('asks for both places when nothing is entered', () => {
