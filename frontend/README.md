@@ -92,7 +92,7 @@ scripts/      The API type generator and its drift test
 ## Map and checkpoints
 
 - **One map.** `MapView` creates the MapLibre map once and keeps it. Each analysis sets
-  the route and checkpoint data once (`setData`) and fits the map to all routes.
+  the corridor, route and checkpoint data once (`setData`) and fits the map to all routes.
   Selecting a route or a checkpoint only changes paint properties and filters
   (`overlayLayers.ts`), so the map never re-parses data or re-renders.
 - **Routes.** Every route keeps its identity colour (blue, magenta, teal). The selected
@@ -113,6 +113,46 @@ scripts/      The API type generator and its drift test
 - **No base map.** If the style cannot load, the routes and checkpoints are drawn on a
   plain background with a notice. Checkpoint numbers are left out, because the plain
   style has no fonts.
+
+## Forecast slider and corridor heatmap
+
+- **What it shows.** The weather risk around the routes from departure to +48 h, one hour
+  per step, from the API's `corridor`. The label gives both forms ("+6 h · Tue, Dec 8,
+  2:00 PM MST", in the origin's time zone). If the departure is not on the hour, the panel
+  names the forecast hour shown. Route ranking and checkpoint risks use each checkpoint's
+  ETA forecast and don't change with the slider; the panel says so.
+- **Risk bands, not a density map.** IMPLEMENTATION DECISION: there is one MapLibre
+  heatmap layer per risk level, stacked from Low to No Travel. The layer for a level
+  counts the points at that level or above and turns solid where enough of them are
+  near. A single heatmap whose density picks the colour adds up neighbouring points, and
+  on a dense grid it showed Moderate points as High. With bands, no place shows a level
+  that no point near it has, and a band reaches at most about half a grid step past its
+  points. Low is a faint tint, so it doesn't bury the routes. The legend uses the
+  backend's sampling text and says the band edges are smoothed for display, not
+  measured.
+- **Radius.** The radius is the grid spacing in pixels (`cell_size_deg`, at least the
+  corridor samples' own 0.2°) times 1.3. It doubles with each zoom level up to 400 px,
+  and beyond that the bands fade, because the points drift apart and the checkpoints take
+  over (`corridorHeat.ts`).
+- **Paint only.** The corridor data is set once per analysis. Moving the slider only
+  changes each layer's `heatmap-weight` to read another hour, at most once per animation
+  frame. There is no `setData` and no request. The hour lives in a small store
+  (`forecastHour.ts`) shared by the slider and the map, so only the slider panel
+  re-renders; the map component does not.
+- **Trucks.** One marker per route, at the backend's `positions_by_hour` for that hour,
+  labelled "arrived" once the route's travel time has passed. The panel also says where
+  each truck is in words.
+- **Missing data.** Points without a forecast at an hour are left out at that hour, never
+  drawn as Low, and the panel says how many. If no point has a forecast, "No forecast
+  available" shows on the map and in the panel. A trip whose corridor was left out (to
+  stay within the weather request limit) says so, and the trucks still move.
+- **Layout.** The checkpoint legend and the slider share the bottom of the map: side by
+  side on wide screens, stacked on phones. On phones the panel's details (trucks and
+  colours) start hidden, behind "Show details".
+- **Measured.** Dragging the slider end to end and back held 60 fps (p95 frame 16.9 ms,
+  none over 20 ms, no long tasks, no requests): on the live Chicago to Denver corridor
+  (98 points) and on a dense 250-point corridor with every level present. Chrome with an
+  Intel UHD GPU (D3D11), DEV-24.
 
 ## API types
 

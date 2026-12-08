@@ -1,9 +1,14 @@
 /**
- * The trip overlay on the map: two GeoJSON sources and the layers drawn from them.
+ * The trip overlay on the map: three GeoJSON sources and the layers drawn from them.
  *
  * Data is set once per analysis (`setOverlayData`). Selecting a route or a checkpoint
- * only changes paint properties and filters (`applySelection`), so the map never
+ * only changes paint properties and filters (`applySelection`), and moving the forecast
+ * slider only changes the heatmap's weight (`applyForecastHour`), so the map never
  * re-parses the data and React never re-renders the map.
+ *
+ * Layer order, bottom to top: the base map's land and roads, the corridor heatmap, the
+ * base map's place names, then the routes and checkpoints, so the heatmap never hides
+ * what the user reads.
  */
 import type { FeatureCollection } from 'geojson'
 import type {
@@ -13,10 +18,14 @@ import type {
   Map as MapLibreMap,
   StyleSpecification,
 } from 'maplibre-gl'
+import { HEAT_INTENSITY, HEAT_LEVELS, heatColor, heatWeight } from './corridorHeat'
 import type { OverlayData } from './overlayData'
 import { RISK_COLOR_EXPRESSION, RISK_STYLES } from './risk'
 
-export const SOURCE = { routes: 'trip-routes', checkpoints: 'trip-checkpoints' } as const
+export const SOURCE = { corridor: 'trip-corridor', routes: 'trip-routes', checkpoints: 'trip-checkpoints' } as const
+
+/** The corridor heatmap: one layer per risk level, Low (bottom) to No Travel (top). */
+export const HEAT_LAYERS = HEAT_LEVELS.map(({ score }) => ({ id: `trip-corridor-heat-${score}`, score }))
 
 export const LAYER = {
   /** Wide and invisible, so a thin line is easy to click. */
@@ -47,8 +56,26 @@ const NOTHING: FilterSpecification = ['==', ['get', 'route_id'], '']
  * not have.
  */
 export function addOverlay(map: MapLibreMap, { labels }: { labels: boolean }): void {
+  map.addSource(SOURCE.corridor, { type: 'geojson', data: EMPTY })
   map.addSource(SOURCE.routes, { type: 'geojson', data: EMPTY })
   map.addSource(SOURCE.checkpoints, { type: 'geojson', data: EMPTY })
+
+  const placeNames = firstPlaceNameLayer(map)
+  for (const { id, score } of HEAT_LAYERS) {
+    map.addLayer(
+      {
+        id,
+        type: 'heatmap',
+        source: SOURCE.corridor,
+        paint: {
+          'heatmap-weight': heatWeight(0, score),
+          'heatmap-intensity': HEAT_INTENSITY,
+          'heatmap-color': heatColor(score),
+        },
+      },
+      placeNames,
+    )
+  }
 
   map.addLayer({
     id: LAYER.routeHit,
@@ -119,10 +146,22 @@ export function addOverlay(map: MapLibreMap, { labels }: { labels: boolean }): v
   }
 }
 
-/** Replace the routes and checkpoints: once per analysis. */
+/** Replace the corridor, routes and checkpoints: once per analysis. */
 export function setOverlayData(map: MapLibreMap, data: OverlayData | null): void {
+  source(map, SOURCE.corridor)?.setData(data?.corridor ?? EMPTY)
   source(map, SOURCE.routes)?.setData(data?.routes ?? EMPTY)
   source(map, SOURCE.checkpoints)?.setData(data?.checkpoints ?? EMPTY)
+  if (data !== null) {
+    for (const { id, score } of HEAT_LAYERS) {
+      map.setPaintProperty(id, 'heatmap-radius', data.heat.radius)
+      map.setPaintProperty(id, 'heatmap-opacity', data.heat.opacity(score))
+    }
+  }
+}
+
+/** Show the corridor forecast `hour` hours after departure: paint changes only, no data. */
+export function applyForecastHour(map: MapLibreMap, hour: number): void {
+  for (const { id, score } of HEAT_LAYERS) map.setPaintProperty(id, 'heatmap-weight', heatWeight(hour, score))
 }
 
 /**
@@ -139,6 +178,11 @@ export function applySelection(map: MapLibreMap, routeId: string | null, checkpo
   map.setFilter(LAYER.noTravelRing, ['all', selected, ['==', ['get', 'risk'], 'No Travel']])
   if (map.getLayer(LAYER.label) !== undefined) map.setFilter(LAYER.label, selected)
   map.setFilter(LAYER.selectedRing, ['==', ['get', 'checkpoint_id'], checkpointId ?? ''])
+}
+
+/** The base map's first label layer: the heatmap goes under it, so place names stay readable. */
+function firstPlaceNameLayer(map: MapLibreMap): string | undefined {
+  return map.getStyle().layers.find((layer) => layer.type === 'symbol')?.id
 }
 
 function source(map: MapLibreMap, id: string): GeoJSONSource | undefined {

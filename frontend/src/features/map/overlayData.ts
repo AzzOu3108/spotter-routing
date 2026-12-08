@@ -4,6 +4,7 @@
  */
 import type { FeatureCollection, LineString, Point } from 'geojson'
 import type { AnalyzeTripResponse, RiskLabel } from '../../types/api'
+import { type CorridorFeatureProperties, type HeatPaint, corridorFeatures, heatPaint } from './corridorHeat'
 import { routeColor } from './risk'
 
 export interface RouteFeatureProperties {
@@ -24,6 +25,10 @@ export interface CheckpointFeatureProperties {
 export interface OverlayData {
   routes: FeatureCollection<LineString, RouteFeatureProperties>
   checkpoints: FeatureCollection<Point, CheckpointFeatureProperties>
+  /** Weather risk around the routes, per hour after departure (the heatmap). */
+  corridor: FeatureCollection<Point, CorridorFeatureProperties>
+  /** The heatmap's radius and opacity, from the corridor's grid. */
+  heat: HeatPaint
   /** [[west, south], [east, north]] around every route. */
   bounds: [[number, number], [number, number]]
 }
@@ -55,6 +60,8 @@ export function overlayData(result: AnalyzeTripResponse): OverlayData {
         })),
       ),
     },
+    corridor: corridorFeatures(result.corridor),
+    heat: heatPaint(result.corridor),
     bounds: routesBounds(result),
   }
 }

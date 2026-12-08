@@ -5,9 +5,11 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { MAP_STYLE_URL, US_VIEW } from '../../lib/config'
 import type { AnalyzeTripResponse, RiskLabel } from '../../types/api'
+import type { ForecastHour } from '../forecast/forecastHour'
 import { overlayData } from './overlayData'
-import { BLANK_STYLE, LAYER, addOverlay, applySelection, setOverlayData } from './overlayLayers'
+import { BLANK_STYLE, LAYER, addOverlay, applyForecastHour, applySelection, setOverlayData } from './overlayLayers'
 import { riskText } from './risk'
+import { addTruckMarkers } from './truckMarkers'
 
 // Vite bundles MapLibre's web worker as its own file; MapLibre must be told where.
 setWorkerUrl(workerUrl)
@@ -28,16 +30,27 @@ export interface MapViewProps {
   result: AnalyzeTripResponse | null
   selectedRouteId: string | null
   selectedCheckpointId: string | null
+  /** The forecast slider's hour. The map follows it without re-rendering. */
+  forecastHour: ForecastHour
   onSelectRoute: (routeId: string) => void
   onSelectCheckpoint: (checkpointId: string) => void
 }
 
 /**
  * The map with the trip overlay. One MapLibre map is created on mount and kept: new
- * results replace the overlay data once, and selection only restyles it. The map
- * fills its parent, so the parent must have a height.
+ * results replace the overlay data once, and selection only restyles it. The forecast
+ * slider's hour is followed through a subscription, not a prop change, so moving the
+ * slider restyles the corridor and moves the trucks without re-rendering this
+ * component. The map fills its parent, so the parent must have a height.
  */
-export function MapView({ result, selectedRouteId, selectedCheckpointId, onSelectRoute, onSelectCheckpoint }: MapViewProps) {
+export function MapView({
+  result,
+  selectedRouteId,
+  selectedCheckpointId,
+  forecastHour,
+  onSelectRoute,
+  onSelectCheckpoint,
+}: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const [problem, setProblem] = useState<MapProblem | null>(null)
@@ -156,6 +169,27 @@ export function MapView({ result, selectedRouteId, selectedCheckpointId, onSelec
     applySelection(map, selectedRouteId, selectedCheckpointId)
   }, [selectedRouteId, selectedCheckpointId, styleVersion])
 
+  // Forecast hour: the heatmap's weight follows the slider, at most once per frame. A
+  // newly loaded style starts at hour 0, so the current hour is applied to it first.
+  useEffect(() => {
+    const map = mapRef.current
+    if (map === null || styleVersion === 0) return
+    applyForecastHour(map, forecastHour.get())
+    return eachFrame(forecastHour, (hour) => applyForecastHour(map, hour))
+  }, [forecastHour, styleVersion])
+
+  // Truck markers: DOM elements over the map, so they do not depend on the style.
+  useEffect(() => {
+    const map = mapRef.current
+    if (map === null || result === null) return
+    const trucks = addTruckMarkers(map, result.routes, forecastHour.get())
+    const stop = eachFrame(forecastHour, trucks.update)
+    return () => {
+      stop()
+      trucks.remove()
+    }
+  }, [result, forecastHour])
+
   return (
     <div className="relative h-full w-full">
       {/* Sized with h-full, not absolute positioning: MapLibre's CSS makes its
@@ -171,6 +205,24 @@ export function MapView({ result, selectedRouteId, selectedCheckpointId, onSelec
       )}
     </div>
   )
+}
+
+/**
+ * Call `apply` with the newest hour on the next animation frame after it changes, so
+ * a fast drag costs one restyle per frame however many input events it fires.
+ */
+function eachFrame(forecastHour: ForecastHour, apply: (hour: number) => void): () => void {
+  let frame: number | null = null
+  const unsubscribe = forecastHour.subscribe(() => {
+    frame ??= requestAnimationFrame(() => {
+      frame = null
+      apply(forecastHour.get())
+    })
+  })
+  return () => {
+    unsubscribe()
+    if (frame !== null) cancelAnimationFrame(frame)
+  }
 }
 
 function riskLine(risk: RiskLabel): string {

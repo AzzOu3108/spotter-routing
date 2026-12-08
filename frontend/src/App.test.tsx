@@ -1,8 +1,10 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { LAYER, SOURCE } from './features/map/overlayLayers'
+import { heatWeight } from './features/map/corridorHeat'
+import { MapView } from './features/map/MapView'
+import { HEAT_LAYERS, LAYER, SOURCE } from './features/map/overlayLayers'
 import { MAP_STYLE_URL } from './lib/config'
 import { ANALYSIS } from './test/analysis'
 import { jsonResponse, stubFetch } from './test/api'
@@ -12,6 +14,11 @@ import { CHICAGO, DENVER } from './test/places'
 // jsdom has no WebGL, so MapLibre is replaced by a fake that records how it is used.
 vi.mock('maplibre-gl', () => import('./test/fakeMapLibre'))
 vi.mock('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url', () => ({ default: '/worker.js' }))
+// The real map component, wrapped so tests can count how often it renders.
+vi.mock('./features/map/MapView', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./features/map/MapView')>()
+  return { ...actual, MapView: vi.fn(actual.MapView) }
+})
 
 function healthy() {
   return stubFetch((url) => {
@@ -22,6 +29,18 @@ function healthy() {
     if (url.pathname === '/api/trips/analyze/') return jsonResponse(200, ANALYSIS)
     return jsonResponse(200, { status: 'ok' })
   })
+}
+
+/** Denver to Chicago, 35,000 lb, departing now. */
+async function compareRoutes(user: UserEvent) {
+  await user.type(screen.getByRole('combobox', { name: 'Origin' }), 'Denv')
+  await screen.findByRole('option')
+  await user.keyboard('{ArrowDown}{Enter}')
+  await user.type(screen.getByRole('combobox', { name: 'Destination' }), 'Chic')
+  await screen.findByRole('option')
+  await user.keyboard('{ArrowDown}{Enter}')
+  await user.type(screen.getByLabelText('Load weight'), '35000')
+  await user.click(screen.getByRole('button', { name: 'Compare routes' }))
 }
 
 function theMap(): MapLibreMap {
@@ -120,19 +139,12 @@ describe('App', () => {
     render(<App />)
     act(() => theMap().emit('style.load'))
 
-    await user.type(screen.getByRole('combobox', { name: 'Origin' }), 'Denv')
-    await screen.findByRole('option')
-    await user.keyboard('{ArrowDown}{Enter}')
-    await user.type(screen.getByRole('combobox', { name: 'Destination' }), 'Chic')
-    await screen.findByRole('option')
-    await user.keyboard('{ArrowDown}{Enter}')
-    await user.type(screen.getByLabelText('Load weight'), '35000')
-    await user.click(screen.getByRole('button', { name: 'Compare routes' }))
+    await compareRoutes(user)
 
     expect(await screen.findByRole('region', { name: 'Map legend' })).toBeVisible()
     // The keyboard way in comes right after the form, before the map's own controls.
     expect(screen.getByRole('button', { name: 'Inspect checkpoints' })).toAppearBefore(screen.getByTestId('map'))
-    expect(theMap().callsOf('setData')).toHaveLength(2)
+    expect(theMap().callsOf('setData')).toHaveLength(3)
     expect(theMap().callsOf('fitBounds')).toHaveLength(1)
     expect(theMap().getLayer(LAYER.checkpoint)?.filter).toEqual(['==', ['get', 'route_id'], 'route_1'])
 
@@ -144,7 +156,53 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: 'Checkpoint 2 of 4' })).toHaveFocus()
     expect(screen.getByText('Tue, Dec 8, 12:20 PM MST')).toBeVisible() // in the origin's zone, Denver
     expect(theMap().getLayer(LAYER.selectedRing)?.filter).toEqual(['==', ['get', 'checkpoint_id'], 'route_1_cp_001'])
-    expect(theMap().callsOf('setData')).toHaveLength(2)
+    expect(theMap().callsOf('setData')).toHaveLength(3)
+  })
+
+  it('moves the forecast through 49 hours without re-rendering the map or calling the server', async () => {
+    const fetchMock = healthy()
+    const user = userEvent.setup()
+    render(<App />)
+    act(() => theMap().emit('style.load'))
+    await compareRoutes(user)
+    const slider = await screen.findByRole('slider', { name: /Hours after departure/ })
+    // The keyboard reaches the slider before the map's own controls.
+    expect(slider).toAppearBefore(screen.getByTestId('map'))
+
+    const mapRenders = vi.mocked(MapView).mock.calls.length
+    const requests = fetchMock.mock.calls.length
+    const setData = theMap().callsOf('setData').length
+    for (let hour = 1; hour <= 48; hour++) {
+      fireEvent.change(slider, { target: { value: String(hour) } })
+      await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+    }
+
+    expect(vi.mocked(MapView).mock.calls).toHaveLength(mapRenders)
+    expect(fetchMock.mock.calls).toHaveLength(requests)
+    expect(theMap().callsOf('setData')).toHaveLength(setData)
+    for (const { id, score } of HEAT_LAYERS) {
+      expect(theMap().getLayer(id)?.paint['heatmap-weight']).toEqual(heatWeight(48, score))
+    }
+    expect(slider).toHaveAttribute('aria-valuetext', '+48 h · Thu, Dec 10, 8:00 AM MST')
+    expect(screen.getByText('No forecast available at this hour.')).toBeVisible()
+    expect(screen.getByText('No forecast available at +48 h')).toBeVisible() // over the map
+  })
+
+  it('starts a new analysis at departure', async () => {
+    healthy()
+    const user = userEvent.setup()
+    render(<App />)
+    act(() => theMap().emit('style.load'))
+    await compareRoutes(user)
+    fireEvent.change(await screen.findByRole('slider', { name: /Hours after departure/ }), { target: { value: '20' } })
+
+    await user.click(screen.getByRole('button', { name: 'Compare routes' }))
+    await waitFor(() =>
+      expect(screen.getByRole('slider', { name: /Hours after departure/ })).toHaveAttribute(
+        'aria-valuetext',
+        '+0 h · Tue, Dec 8, 8:00 AM MST',
+      ),
+    )
   })
 
   it('shows the ranked route cards, and a clicked card selects its route on the map', async () => {
@@ -154,14 +212,7 @@ describe('App', () => {
     act(() => theMap().emit('style.load'))
     expect(screen.getByText(/Pick an origin and a destination/)).toBeVisible()
 
-    await user.type(screen.getByRole('combobox', { name: 'Origin' }), 'Denv')
-    await screen.findByRole('option')
-    await user.keyboard('{ArrowDown}{Enter}')
-    await user.type(screen.getByRole('combobox', { name: 'Destination' }), 'Chic')
-    await screen.findByRole('option')
-    await user.keyboard('{ArrowDown}{Enter}')
-    await user.type(screen.getByLabelText('Load weight'), '35000')
-    await user.click(screen.getByRole('button', { name: 'Compare routes' }))
+    await compareRoutes(user)
 
     expect(await screen.findByRole('region', { name: 'Recommended: Route 1' })).toBeVisible()
     expect(screen.queryByText(/Pick an origin and a destination/)).not.toBeInTheDocument()

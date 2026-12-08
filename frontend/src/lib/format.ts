@@ -14,6 +14,14 @@ export function formatEta(iso: string, zone: string): string {
   return inZone(iso, zone).toFormat('ccc, LLL d, h:mm a ZZZZ')
 }
 
+/**
+ * "+6 h · Tue, Dec 8, 2:00 PM MST": a time given as whole hours after departure. Real
+ * hours are added, so a daylight-saving change shifts the clock time, not the gap.
+ */
+export function formatHoursAfter(departureIso: string, hours: number, zone: string): string {
+  return `+${hours} h · ${inZone(departureIso, zone).plus({ hours }).toFormat('ccc, LLL d, h:mm a ZZZZ')}`
+}
+
 /** "11:00 AM MST": a forecast hour, given in UTC. */
 export function formatHour(utcIso: string, zone: string): string {
   return inZone(utcIso, zone).toFormat('h:mm a ZZZZ')

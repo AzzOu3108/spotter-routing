@@ -23,11 +23,22 @@ export interface FakeFeature {
 export class MapLibreMap {
   static instances: MapLibreMap[] = []
   static failConstruction = false
+  /** Layers of the base map style, under the app's own; a symbol layer holds place names. */
+  static baseLayers: { id: string; type: string }[] = [
+    { id: 'base-land', type: 'fill' },
+    { id: 'base-place-names', type: 'symbol' },
+  ]
 
   readonly options: Record<string, unknown>
   readonly handlers: Record<string, Handler[]> = {}
   readonly sources = new Map<string, { data: unknown }>()
   readonly layers = new Map<string, FakeLayer>()
+  /** Truck markers on the map. */
+  readonly markers = new Set<Marker>()
+  /** The current style's own layers (a new style replaces them). */
+  private baseLayers = [...MapLibreMap.baseLayers]
+  /** Every layer id, the style's and the app's, bottom to top. */
+  private order = MapLibreMap.baseLayers.map(({ id }) => id)
   /** Every state-changing call, in order: [method, ...arguments]. */
   readonly calls: unknown[][] = []
   /** What queryRenderedFeatures returns, filtered by the layers asked for. */
@@ -45,6 +56,7 @@ export class MapLibreMap {
     MapLibreMap.instances = []
     MapLibreMap.failConstruction = false
     Popup.instances = []
+    Marker.instances = []
   }
 
   /** Fire a map event, as MapLibre would. */
@@ -79,9 +91,24 @@ export class MapLibreMap {
       },
     }
   }
-  addLayer(layer: Partial<FakeLayer> & { id: string; type: string }) {
+  addLayer(layer: Partial<FakeLayer> & { id: string; type: string }, beforeId?: string) {
     if (this.layers.has(layer.id)) throw new Error(`Layer "${layer.id}" already exists`)
-    this.layers.set(layer.id, { ...layer, paint: { ...layer.paint }, layout: { ...layer.layout } })
+    const added: FakeLayer = { ...layer, paint: { ...layer.paint }, layout: { ...layer.layout } }
+    this.calls.push(['addLayer', layer.id, beforeId])
+    const index = beforeId === undefined ? this.order.length : this.order.indexOf(beforeId)
+    if (index === -1) throw new Error(`Layer "${beforeId}" does not exist`)
+    this.order.splice(index, 0, layer.id)
+    this.layers.set(layer.id, added)
+  }
+  /** The style's layers, bottom to top. */
+  getStyle() {
+    return {
+      layers: this.order.map((id) => ({ id, type: this.layers.get(id)?.type ?? this.baseType(id) })),
+    }
+  }
+  /** Every layer id, bottom to top, as drawn. */
+  layerOrder() {
+    return [...this.order]
   }
   getLayer(id: string) {
     return this.layers.get(id)
@@ -105,6 +132,9 @@ export class MapLibreMap {
     this.calls.push(['setStyle', style, options])
     this.sources.clear()
     this.layers.clear()
+    const { layers = [] } = style as { layers?: { id: string; type: string }[] }
+    this.baseLayers = layers.map(({ id, type }) => ({ id, type }))
+    this.order = this.baseLayers.map(({ id }) => id)
   }
   queryRenderedFeatures(_point: unknown, options: { layers: string[] }) {
     return this.renderedFeatures.filter((feature) => options.layers.includes(feature.layer.id))
@@ -114,6 +144,12 @@ export class MapLibreMap {
   }
   remove() {
     this.removed = true
+  }
+
+  private baseType(id: string): string {
+    const base = this.baseLayers.find((layer) => layer.id === id)
+    if (base === undefined) throw new Error(`Layer ${id} is not in the style`)
+    return base.type
   }
 
   private layer(id: string): FakeLayer {
@@ -144,6 +180,42 @@ export class Popup {
   }
   remove() {
     this.open = false
+    return this
+  }
+}
+
+export class Marker {
+  static instances: Marker[] = []
+  readonly element: HTMLElement
+  readonly options: Record<string, unknown>
+  lngLat: [number, number] | null = null
+  map: MapLibreMap | null = null
+  /** Every position it was given, in order. */
+  readonly moves: [number, number][] = []
+  /** How often it was added to a map (MapLibre re-attaches the element each time). */
+  addCount = 0
+
+  constructor(options: { element: HTMLElement } & Record<string, unknown>) {
+    this.element = options.element
+    this.options = options
+    Marker.instances.push(this)
+  }
+  setLngLat(lngLat: [number, number]) {
+    this.lngLat = lngLat
+    this.moves.push(lngLat)
+    return this
+  }
+  addTo(map: MapLibreMap) {
+    // Like MapLibre, which needs a position first.
+    if (this.lngLat === null) throw new Error('Marker has no position')
+    map.markers.add(this)
+    this.map = map
+    this.addCount++
+    return this
+  }
+  remove() {
+    this.map?.markers.delete(this)
+    this.map = null
     return this
   }
 }
