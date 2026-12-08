@@ -15,7 +15,7 @@ export interface TripPlaceInput {
   lon: number
 }
 
-/** Body of `POST /api/trips/analyze/`. */
+/** Body of `POST /api/trips/weather-plan/`, and of `POST /api/trips/analyze/` without forecasts. */
 export interface AnalyzeTripRequest {
   origin: TripPlaceInput
   destination: TripPlaceInput
@@ -23,6 +23,44 @@ export interface AnalyzeTripRequest {
   departure_time: string
   load_weight_lb: number
   checkpoint_interval_miles: CheckpointIntervalMiles
+}
+
+/** One weather cell of the plan, in the order Open-Meteo answers it. */
+export interface WeatherCell {
+  lat: number
+  lon: number
+}
+
+/** One Open-Meteo request: `url` with these query parameters, answering for `cells`. */
+export interface ForecastRequest {
+  cells: WeatherCell[]
+  params: Record<string, string>
+}
+
+/** `POST /api/trips/weather-plan/`: the requests the browser makes itself. */
+export interface WeatherPlan {
+  url: string
+  requests: ForecastRequest[]
+}
+
+/**
+ * One location of an Open-Meteo answer, sent on to the backend as it came. The backend
+ * checks the units, hours and values, so the browser does not read them.
+ */
+export interface OpenMeteoLocation {
+  utc_offset_seconds: unknown
+  hourly_units: unknown
+  hourly: unknown
+}
+
+/** A forecast the browser fetched, for the cell at `lat`, `lon`. */
+export interface SuppliedForecast extends WeatherCell {
+  forecast: OpenMeteoLocation
+}
+
+/** Body of `POST /api/trips/analyze/` with the forecasts the browser fetched. */
+export interface AnalyzeTripWithWeather extends AnalyzeTripRequest {
+  weather_forecasts: SuppliedForecast[]
 }
 
 /** One suggestion from `GET /api/geocode/?q=`. */

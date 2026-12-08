@@ -26,6 +26,9 @@ function healthy() {
       const q = url.searchParams.get('q')!.toLowerCase()
       return jsonResponse(200, { results: [DENVER, CHICAGO].filter((p) => p.label.toLowerCase().startsWith(q)) })
     }
+    if (url.pathname === '/api/trips/weather-plan/') {
+      return jsonResponse(200, { url: 'https://api.open-meteo.com/v1/forecast', requests: [] })
+    }
     if (url.pathname === '/api/trips/analyze/') return jsonResponse(200, ANALYSIS)
     return jsonResponse(200, { status: 'ok' })
   })

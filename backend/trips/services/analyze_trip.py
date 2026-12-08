@@ -175,6 +175,51 @@ class _RoutePlan:
     positions_by_hour: tuple[TruckPosition, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class WeatherPlan:
+    """The weather one analysis needs: these cells, from ``start_utc`` to ``end_utc``.
+
+    The browser fetches it from Open-Meteo itself (DEV-35); see ``plan_weather``.
+    """
+
+    cells: tuple[LatLon, ...]
+    start_utc: datetime
+    end_utc: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class _TripPlan:
+    """Everything an analysis knows before it has any weather."""
+
+    plans: tuple[_RoutePlan, ...]
+    grid: WeatherGridPlan
+    weather: WeatherPlan
+    warnings: tuple[TripWarning, ...]
+
+
+def plan_weather(
+    request: TripRequest,
+    routing: RoutingProvider,
+    *,
+    weather_location_budget: int,
+) -> WeatherPlan:
+    """The weather cells and hours ``analyze_trip`` will need for this request.
+
+    Finds the same routes and checkpoints as the analysis, so with the routing
+    provider's answers cached (``CachedRoutingProvider``) the analysis that follows
+    asks for exactly these cells. Raises ``ProviderError`` when routing fails.
+    """
+    timer = _StageTimer()
+    trip = _plan_trip(request, routing, weather_location_budget, timer)
+    logger.info(
+        "plan_weather: %d routes, %d weather cells; %s",
+        len(trip.plans),
+        len(trip.weather.cells),
+        timer.summary(),
+    )
+    return trip.weather
+
+
 def analyze_trip(
     request: TripRequest,
     routing: RoutingProvider,
@@ -189,43 +234,12 @@ def analyze_trip(
     and a warning, because the routes themselves are still useful (spec v1.0 §10).
     """
     timer = _StageTimer()
-    warnings: list[TripWarning] = []
-
-    with timer.stage("routes"):
-        routes = routing.get_routes(
-            request.origin.position,
-            request.destination.position,
-            request.departure,
-            request.load_weight_lb,
-        )[:MAX_ROUTES]
-    if not routes:
-        # Providers raise NoRouteError themselves; an empty list must not slip through.
-        raise NoRouteError("No truck route was found between these places")
-
-    if len(routes) < MAX_ROUTES:
-        with timer.stage("alternatives"):
-            leg = TripLeg(
-                request.origin.position,
-                request.destination.position,
-                request.departure,
-                request.load_weight_lb,
-            )
-            options = add_via_point_alternatives(routes, leg, routing, MAX_ROUTES)
-        routes = list(options.routes)
-        warnings += _fewer_routes_warnings(len(routes), options.too_short)
-    warnings += _source_warnings(routes)
-
-    with timer.stage("checkpoints_and_etas"):
-        plans = [_plan_route(route, index, request) for index, route in enumerate(routes)]
-
-    with timer.stage("weather_grid"):
-        grid = plan_weather_grid(
-            routes, [[c.position for c in p.checkpoints] for p in plans], weather_location_budget
-        )
-    warnings += [TripWarning(WarningCode.WEATHER_GRID, Severity.INFO, w) for w in grid.warnings]
+    trip = _plan_trip(request, routing, weather_location_budget, timer)
+    plans, grid = trip.plans, trip.grid
+    warnings = list(trip.warnings)
 
     with timer.stage("weather_fetch"):
-        forecasts, weather_failure = _fetch_forecasts(grid, plans, request.departure, weather)
+        forecasts, weather_failure = _fetch_forecasts(trip.weather, weather)
     if weather_failure is not None:
         warnings.append(
             TripWarning(
@@ -282,7 +296,7 @@ def analyze_trip(
     best = ranking.recommended
     logger.info(
         "analyze_trip: %d routes, %d weather cells, %d checkpoints; %s",
-        len(routes),
+        len(plans),
         len(grid.cells),
         sum(len(p.checkpoints) for p in plans),
         timer.summary(),
@@ -294,6 +308,53 @@ def analyze_trip(
         corridor=corridor,
         warnings=tuple(warnings),
     )
+
+
+def _plan_trip(
+    request: TripRequest,
+    routing: RoutingProvider,
+    weather_location_budget: int,
+    timer: "_StageTimer",
+) -> _TripPlan:
+    """Routes, checkpoints, arrival times and the weather cells, before any weather."""
+    warnings: list[TripWarning] = []
+
+    with timer.stage("routes"):
+        routes = routing.get_routes(
+            request.origin.position,
+            request.destination.position,
+            request.departure,
+            request.load_weight_lb,
+        )[:MAX_ROUTES]
+    if not routes:
+        # Providers raise NoRouteError themselves; an empty list must not slip through.
+        raise NoRouteError("No truck route was found between these places")
+
+    if len(routes) < MAX_ROUTES:
+        with timer.stage("alternatives"):
+            leg = TripLeg(
+                request.origin.position,
+                request.destination.position,
+                request.departure,
+                request.load_weight_lb,
+            )
+            options = add_via_point_alternatives(routes, leg, routing, MAX_ROUTES)
+        routes = list(options.routes)
+        warnings += _fewer_routes_warnings(len(routes), options.too_short)
+    warnings += _source_warnings(routes)
+
+    with timer.stage("checkpoints_and_etas"):
+        plans = tuple(_plan_route(route, index, request) for index, route in enumerate(routes))
+
+    with timer.stage("weather_grid"):
+        grid = plan_weather_grid(
+            routes, [[c.position for c in p.checkpoints] for p in plans], weather_location_budget
+        )
+    warnings += [TripWarning(WarningCode.WEATHER_GRID, Severity.INFO, w) for w in grid.warnings]
+
+    longest = max(p.route.duration_seconds for p in plans)
+    start, end = forecast_window(request.departure, longest)
+    return _TripPlan(plans, grid, WeatherPlan(grid.cells, start, end), tuple(warnings))
 
 
 def _plan_route(route: Route, index: int, request: TripRequest) -> _RoutePlan:
@@ -319,20 +380,15 @@ def _plan_route(route: Route, index: int, request: TripRequest) -> _RoutePlan:
 
 
 def _fetch_forecasts(
-    grid: WeatherGridPlan,
-    plans: Sequence[_RoutePlan],
-    departure: datetime,
-    weather: WeatherProvider,
+    plan: WeatherPlan, weather: WeatherProvider
 ) -> tuple[list[HourlyForecast | None], ProviderError | None]:
     """One forecast (or ``None``) per planned cell, and the error if the fetch failed outright."""
-    longest = max(p.route.duration_seconds for p in plans)
-    start, end = forecast_window(departure, longest)
     try:
-        by_cell = weather.get_hourly(grid.cells, start, end)
+        by_cell = weather.get_hourly(plan.cells, plan.start_utc, plan.end_utc)
     except ProviderError as exc:
         logger.warning("weather unavailable for the whole analysis: %s", exc)
-        return [None] * len(grid.cells), exc
-    return [by_cell.get(cell) for cell in grid.cells], None
+        return [None] * len(plan.cells), exc
+    return [by_cell.get(cell) for cell in plan.cells], None
 
 
 def _weather_failure_reason(error: ProviderError) -> str:

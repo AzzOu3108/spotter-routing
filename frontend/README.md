@@ -23,6 +23,8 @@ npm run dev
 Open http://localhost:5173. Vite proxies every `/api/...` request to
 `http://localhost:8000`, so the browser talks to one origin and needs no CORS setup.
 
+The browser calls one outside API itself: Open-Meteo, for the forecasts. It needs no key.
+
 The frontend holds no secrets and reads no environment variables. Provider keys (routing,
 geocoding) stay in the backend's `.env`. Do not add `VITE_` variables for them, because
 Vite copies every `VITE_` value into the public bundle.
@@ -66,9 +68,14 @@ scripts/      The API type generator and its drift test
 - **Checks.** The form checks the same rules as the backend, at submit time, so a
   departure that became too old while the form was open is caught. The backend still
   decides: its 400 errors appear next to the matching fields.
-- **Progress.** The backend answers in one response and does not report progress, so
-  the stages ("Finding routes…", "Fetching forecasts…", "Scoring risk…") are timed on the
-  client and are only an estimate.
+- **Progress.** Each stage is a real step. "Finding routes…" is
+  `POST /api/trips/weather-plan/`. "Fetching forecasts…" is the browser calling
+  Open-Meteo itself (`api/openMeteo.ts`, at most 20 s per request), because the free
+  host's shared address is refused by Open-Meteo's per-address limit. "Scoring risk…" is
+  `POST /api/trips/analyze/` with those forecasts. A forecast request that fails is
+  skipped and the backend fetches the missing cells itself (see
+  [../backend/README.md](../backend/README.md#where-the-weather-comes-from)). A new
+  analysis cancels every request of the previous one.
 
 ## Route results
 

@@ -25,10 +25,17 @@ const RESULT = {
 
 const PLACES = [DENVER, CHICAGO, PHOENIX]
 
-/** Geocode answers by name, health is up; `analyze` answers the analysis. */
-function backend(analyze: FetchHandler) {
+/** A plan with no weather requests: the browser fetches nothing. */
+const EMPTY_PLAN = { url: 'https://api.open-meteo.com/v1/forecast', requests: [] }
+
+/**
+ * Geocode answers by name, health is up; `plan` answers the weather plan and `analyze`
+ * the analysis.
+ */
+function backend(analyze: FetchHandler, plan: FetchHandler = () => jsonResponse(200, EMPTY_PLAN)) {
   return stubFetch((url, init) => {
     if (url.pathname === '/api/health/') return jsonResponse(200, { status: 'ok' })
+    if (url.pathname === '/api/trips/weather-plan/') return plan(url, init)
     if (url.pathname === '/api/geocode/') {
       const q = url.searchParams.get('q')!.toLowerCase()
       return jsonResponse(200, { results: PLACES.filter((place) => place.label.toLowerCase().startsWith(q)) })
@@ -68,7 +75,11 @@ afterEach(() => {
 describe('TripForm', () => {
   it('sends the trip, shows the stages, then the result', async () => {
     const answer = deferred<Response>()
-    const fetchMock = backend(() => answer.promise)
+    const planned = deferred<Response>()
+    const fetchMock = backend(
+      () => answer.promise,
+      () => planned.promise,
+    )
     const user = userEvent.setup()
     render(<Panel />)
 
@@ -96,14 +107,22 @@ describe('TripForm', () => {
     expect(progress).toHaveTextContent('Finding routes…')
     expect(screen.getByText(/Finding routes/)).toHaveAttribute('aria-current', 'step')
     expect(screen.getByRole('button', { name: 'Analyzing…' })).toBeDisabled()
-    const [call] = callsTo(fetchMock, '/api/trips/analyze/')
-    expect(JSON.parse(call!.init.body as string)).toEqual({
+    const trip = {
       origin: { label: 'Denver, CO', lat: 39.7392, lon: -104.9903 },
       destination: { label: 'Chicago, IL', lat: 41.8781, lon: -87.6298 },
       departure_time: '2026-12-08T08:00:00-07:00',
       load_weight_lb: 35000,
       checkpoint_interval_miles: 50,
-    })
+    }
+    const [planCall] = callsTo(fetchMock, '/api/trips/weather-plan/')
+    expect(JSON.parse(planCall!.init.body as string)).toEqual(trip)
+    expect(callsTo(fetchMock, '/api/trips/analyze/')).toHaveLength(0)
+
+    planned.resolve(jsonResponse(200, EMPTY_PLAN))
+    expect(await screen.findByText(/Scoring risk/)).toHaveAttribute('aria-current', 'step')
+    expect(screen.getByText(/Finding routes/)).toHaveTextContent('✓')
+    const [call] = callsTo(fetchMock, '/api/trips/analyze/')
+    expect(JSON.parse(call!.init.body as string)).toEqual({ ...trip, weather_forecasts: [] })
 
     answer.resolve(jsonResponse(200, RESULT))
     const result = await screen.findByRole('region', { name: 'Analysis result' })

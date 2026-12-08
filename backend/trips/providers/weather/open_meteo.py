@@ -21,6 +21,7 @@ import itertools
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
@@ -82,15 +83,11 @@ class OpenMeteoWeatherProvider:
     def get_hourly(
         self, cells: Sequence[LatLon], start_utc: datetime, end_utc: datetime
     ) -> dict[LatLon, HourlyForecast | None]:
-        start = _on_the_hour_utc("start_utc", start_utc)
-        end = _on_the_hour_utc("end_utc", end_utc)
-        if end < start:
-            raise ValueError("end_utc must not be before start_utc")
-        end = min(end, last_forecast_hour(self._clock()))
-
         result: dict[LatLon, HourlyForecast | None] = dict.fromkeys(cells)  # de-duplicated
-        if not result or end < start:
+        window = fetch_window(start_utc, end_utc, self._clock())
+        if not result or window is None:
             return result  # nothing to fetch, or the whole window is past the horizon
+        start, end = window
 
         keys = {cell: _cache_key(cell, start, end) for cell in result}
         cached = self._cache.get_many(list(keys.values()))
@@ -115,7 +112,7 @@ class OpenMeteoWeatherProvider:
         self, cells: list[LatLon], start: datetime, end: datetime
     ) -> tuple[dict[LatLon, HourlyForecast], list[ProviderError]]:
         """Fetch chunks in parallel; a failed chunk leaves its cells unknown."""
-        chunks = list(itertools.batched(cells, MAX_LOCATIONS_PER_REQUEST, strict=False))
+        chunks = chunk_cells(cells)
         fetched: dict[LatLon, HourlyForecast] = {}
         errors: list[ProviderError] = []
         with ThreadPoolExecutor(max_workers=min(len(chunks), MAX_PARALLEL_REQUESTS)) as pool:
@@ -135,28 +132,89 @@ class OpenMeteoWeatherProvider:
     def _fetch_chunk(
         self, cells: Sequence[LatLon], start: datetime, end: datetime
     ) -> list[HourlyForecast]:
-        params = {
-            "latitude": ",".join(str(c.lat) for c in cells),
-            "longitude": ",".join(str(c.lon) for c in cells),
-            "hourly": ",".join(HOURLY_VARIABLES),
-            "wind_speed_unit": "mph",
-            "precipitation_unit": "inch",
-            "timezone": "GMT",
-            "start_hour": start.strftime(_STAMP_FORMAT),
-            "end_hour": end.strftime(_STAMP_FORMAT),
-        }
+        params = request_params(cells, start, end)
         payload = get_json(self._session, FORECAST_URL, params, provider=PROVIDER_NAME)
         locations = payload if isinstance(payload, list) else [payload]
         if len(locations) != len(cells):
             raise BadResponseError(
                 f"{PROVIDER_NAME} returned {len(locations)} locations for {len(cells)} requested"
             )
-        hour_count = (end - start) // _HOUR + 1
-        expected_times = [(start + i * _HOUR).strftime(_STAMP_FORMAT) for i in range(hour_count)]
-        return [parse_location(location, start, expected_times) for location in locations]
+        times = expected_times(start, end)
+        return [parse_location(location, start, times) for location in locations]
 
 
-def parse_location(raw: object, start: datetime, expected_times: list[str]) -> HourlyForecast:
+@dataclass(frozen=True, slots=True)
+class ForecastRequest:
+    """One Open-Meteo request: ``FORECAST_URL`` with ``params``, for ``cells`` in order."""
+
+    cells: tuple[LatLon, ...]
+    params: dict[str, str]
+
+
+def forecast_requests(
+    cells: Sequence[LatLon], start_utc: datetime, end_utc: datetime, now: datetime
+) -> list[ForecastRequest]:
+    """The requests that fetch these cells' forecasts, for a client to make (DEV-35).
+
+    The same requests this adapter makes: same chunks, same window clamped to the
+    horizon. Empty when there is nothing to fetch.
+    """
+    window = fetch_window(start_utc, end_utc, now)
+    if window is None:
+        return []
+    start, end = window
+    return [
+        ForecastRequest(chunk, request_params(chunk, start, end))
+        for chunk in chunk_cells(list(dict.fromkeys(cells)))
+    ]
+
+
+def fetch_window(
+    start_utc: datetime, end_utc: datetime, now: datetime
+) -> tuple[datetime, datetime] | None:
+    """The hours to request, in UTC, or ``None`` when all of them are past the horizon.
+
+    Raises ``ValueError`` when a bound is naive or not on the hour, or the window is
+    reversed.
+    """
+    start = on_the_hour_utc("start_utc", start_utc)
+    end = on_the_hour_utc("end_utc", end_utc)
+    if end < start:
+        raise ValueError("end_utc must not be before start_utc")
+    end = min(end, last_forecast_hour(now))
+    return None if end < start else (start, end)
+
+
+def chunk_cells(cells: Sequence[LatLon]) -> list[tuple[LatLon, ...]]:
+    """Cells in request-sized groups: a URL with ~1,000 locations fails (HTTP 414)."""
+    return list(itertools.batched(cells, MAX_LOCATIONS_PER_REQUEST, strict=False))
+
+
+def request_params(cells: Sequence[LatLon], start: datetime, end: datetime) -> dict[str, str]:
+    """The query string for one request: these cells, from ``start`` to ``end`` (UTC).
+
+    Used by this adapter and sent to the browser, which fetches the forecasts itself
+    (DEV-35), so both ask for exactly the same data.
+    """
+    return {
+        "latitude": ",".join(str(c.lat) for c in cells),
+        "longitude": ",".join(str(c.lon) for c in cells),
+        "hourly": ",".join(HOURLY_VARIABLES),
+        "wind_speed_unit": "mph",
+        "precipitation_unit": "inch",
+        "timezone": "GMT",
+        "start_hour": start.strftime(_STAMP_FORMAT),
+        "end_hour": end.strftime(_STAMP_FORMAT),
+    }
+
+
+def expected_times(start: datetime, end: datetime) -> list[str]:
+    """The ``hourly.time`` list a response for this window must carry."""
+    hour_count = (end - start) // _HOUR + 1
+    return [(start + i * _HOUR).strftime(_STAMP_FORMAT) for i in range(hour_count)]
+
+
+def parse_location(raw: object, start: datetime, times: list[str]) -> HourlyForecast:
     """Validate one location's response and turn it into an ``HourlyForecast``.
 
     Nulls stay ``None`` (unknown); they are never replaced by zero.
@@ -173,12 +231,10 @@ def parse_location(raw: object, start: datetime, expected_times: list[str]) -> H
             raise BadResponseError(
                 f"{PROVIDER_NAME} sent '{name}' in {units.get(name)!r}, expected {unit!r}"
             )
-    if hourly.get("time") != expected_times:
+    if hourly.get("time") != times:
         raise BadResponseError(f"{PROVIDER_NAME} returned other hours than requested")
 
-    series = {
-        name: _series(hourly.get(name), len(expected_times), name) for name in HOURLY_VARIABLES
-    }
+    series = {name: _series(hourly.get(name), len(times), name) for name in HOURLY_VARIABLES}
     try:
         return HourlyForecast(
             first_hour_utc=start,
@@ -212,7 +268,7 @@ def _series(values: object, length: int, name: str) -> tuple[float | None, ...]:
     return tuple(parsed)
 
 
-def _on_the_hour_utc(name: str, value: datetime) -> datetime:
+def on_the_hour_utc(name: str, value: datetime) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError(f"{name} must be timezone-aware")
     utc = value.astimezone(UTC)

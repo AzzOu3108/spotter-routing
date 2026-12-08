@@ -16,6 +16,7 @@ from trips.providers.errors import NoRouteError, ProviderError
 from trips.providers.factory import get_geocoding_provider, get_routing_provider
 from trips.providers.geocoding.fixture import FIXTURE_PLACES, FixtureGeocodingProvider
 from trips.providers.geocoding.tomtom import TomTomGeocodingProvider
+from trips.providers.routing.cached import CachedRoutingProvider
 from trips.providers.routing.fixture import (
     MATCH_RADIUS_MILES,
     NO_FIXTURE_MESSAGE,
@@ -145,7 +146,9 @@ def test_limit_must_be_positive() -> None:
 
 @override_settings(ROUTING_PROVIDER="fixture", DEBUG=True)
 def test_factory_returns_fixture_providers_in_debug() -> None:
-    assert isinstance(get_routing_provider(), FixtureRoutingProvider)
+    routing = get_routing_provider()
+    assert isinstance(routing, CachedRoutingProvider)
+    assert isinstance(routing.inner, FixtureRoutingProvider)
     assert isinstance(get_geocoding_provider(), FixtureGeocodingProvider)
 
 
@@ -159,7 +162,9 @@ def test_factory_refuses_fixture_when_debug_is_off() -> None:
 
 @override_settings(ROUTING_PROVIDER="tomtom", ROUTING_API_KEY="test-key", DEBUG=False)
 def test_factory_returns_tomtom_providers() -> None:
-    assert isinstance(get_routing_provider(), TomTomRoutingProvider)
+    routing = get_routing_provider()
+    assert isinstance(routing, CachedRoutingProvider)
+    assert isinstance(routing.inner, TomTomRoutingProvider)
     assert isinstance(get_geocoding_provider(), TomTomGeocodingProvider)
 
 

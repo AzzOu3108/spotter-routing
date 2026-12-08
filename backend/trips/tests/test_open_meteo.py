@@ -24,6 +24,7 @@ from trips.providers.weather.open_meteo import (
     HOURLY_VARIABLES,
     MAX_LOCATIONS_PER_REQUEST,
     OpenMeteoWeatherProvider,
+    forecast_requests,
     last_forecast_hour,
 )
 
@@ -398,3 +399,51 @@ def test_server_errors_everywhere_raise_unavailable(no_sleep: None) -> None:
 
 def test_factory_builds_the_open_meteo_provider() -> None:
     assert isinstance(get_weather_provider(), OpenMeteoWeatherProvider)
+
+
+# --- Requests the browser makes (DEV-35) ---------------------------------------------------
+
+
+def test_the_browser_gets_exactly_the_requests_the_server_makes() -> None:
+    session = FakeSession()
+    cells = _cells(450)
+    _provider(session).get_hourly(cells, START, END)
+
+    requests = forecast_requests(cells, START, END, START)
+
+    assert sorted(r.params["latitude"] for r in requests) == sorted(
+        call["latitude"] for call in session.calls
+    )
+    by_latitude = {call["latitude"]: call for call in session.calls}
+    assert all(r.params == by_latitude[r.params["latitude"]] for r in requests)
+    assert [len(r.cells) for r in requests] == [200, 200, 50]
+    assert [c for r in requests for c in r.cells] == cells
+
+
+def test_each_request_lists_its_cells_in_the_order_open_meteo_answers() -> None:
+    (request,) = forecast_requests([CHICAGO, DENVER], START, END, START)
+
+    assert request.cells == (CHICAGO, DENVER)
+    assert request.params["latitude"] == "41.9,39.7"
+    assert request.params["longitude"] == "-87.6,-105.0"
+
+
+def test_browser_requests_ask_for_each_cell_once() -> None:
+    requests = forecast_requests([CHICAGO, DENVER, CHICAGO], START, END, START)
+
+    assert [r.cells for r in requests] == [(CHICAGO, DENVER)]
+
+
+def test_browser_requests_stop_at_the_forecast_horizon() -> None:
+    last = last_forecast_hour(START)
+
+    (request,) = forecast_requests([CHICAGO], START, last + timedelta(hours=5), START)
+
+    assert request.params["end_hour"] == last.strftime(_STAMP)
+
+
+def test_no_browser_requests_past_the_horizon_or_without_cells() -> None:
+    late = last_forecast_hour(START) + timedelta(hours=1)
+
+    assert forecast_requests([CHICAGO], late, late, START) == []
+    assert forecast_requests([], START, END, START) == []

@@ -8,6 +8,7 @@ defined once.
 from datetime import datetime
 from typing import Any
 
+from django.conf import settings
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -88,8 +89,25 @@ class TripPlaceSerializer(serializers.Serializer[dict[str, Any]]):
         return {**attrs, "timezone": zone}
 
 
+class SuppliedForecastSerializer(serializers.Serializer[dict[str, Any]]):
+    """One Open-Meteo location answer the browser fetched (DEV-35).
+
+    Only the shape is checked here. The forecast itself is checked like the server's
+    own answers when it is used (``providers/weather/supplied.py``), and one that fails
+    is replaced, not refused, so a single bad cell never fails the whole analysis.
+    """
+
+    lat = JsonNumberField(min_value=-90, max_value=90)
+    lon = JsonNumberField(min_value=-180, max_value=180)
+    forecast = serializers.DictField()
+
+
 class AnalyzeTripRequestSerializer(serializers.Serializer[dict[str, Any]]):
-    """Body of ``POST /api/trips/analyze/`` (spec v1.0 §10, places as objects)."""
+    """Body of ``POST /api/trips/analyze/`` and ``POST /api/trips/weather-plan/``.
+
+    Spec v1.0 §10, places as objects. ``weather_forecasts`` is optional: the
+    forecasts the browser fetched for the cells ``weather-plan`` listed (DEV-35).
+    """
 
     origin = TripPlaceSerializer()
     destination = TripPlaceSerializer()
@@ -106,6 +124,14 @@ class AnalyzeTripRequestSerializer(serializers.Serializer[dict[str, Any]]):
             "invalid_choice": "Checkpoint interval must be 10, 25 or 50 miles",
         },
     )
+
+    weather_forecasts = SuppliedForecastSerializer(many=True, required=False)
+
+    def validate_weather_forecasts(self, value: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        budget = int(settings.WEATHER_LOCATION_BUDGET)
+        if len(value) > budget:
+            raise serializers.ValidationError(f"Send at most {budget} weather forecasts")
+        return value
 
     def validate_departure_time(self, value: str) -> datetime:
         try:
@@ -147,6 +173,13 @@ class AnalyzeTripRequestSerializer(serializers.Serializer[dict[str, Any]]):
             load_weight_lb=data["load_weight_lb"],
             checkpoint_interval_miles=int(data["checkpoint_interval_miles"]),
         )
+
+    def supplied_forecasts(self) -> dict[LatLon, object] | None:
+        """The browser's forecasts by cell, or ``None`` when it sent none."""
+        supplied = self.validated_data.get("weather_forecasts")
+        if supplied is None:
+            return None
+        return {_position(item): item["forecast"] for item in supplied}
 
 
 def _position(place: dict[str, Any]) -> LatLon:
