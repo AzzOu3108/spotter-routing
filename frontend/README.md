@@ -165,6 +165,14 @@ scripts/      The API type generator and its drift test
 - **Trucks.** One marker per route, at the backend's `positions_by_hour` for that hour,
   labelled "arrived" once the route's travel time has passed. The panel also says where
   each truck is in words.
+  - Trucks whose badges overlap on screen (all of them at departure, the arrived ones at
+    the destination) form a stack. The selected route's truck is on top (the recommended
+    one by default), and its tag says how many the stack holds: "Route 1 · +2 more". The
+    trucks below peek out 6 px up and to the right, so their colours show.
+  - The selected route's truck is drawn above the others wherever they overlap.
+  - Stacks are worked out again after each slider frame, selection change and zoom
+    (`truckMarkers.ts`). Only what changed is written to the page, and nothing
+    re-renders.
 - **Missing data.** Points without a forecast at an hour are left out at that hour, never
   drawn as Low, and the panel says how many. If no point has a forecast, "No forecast
   available" shows on the map and in the panel. A trip whose corridor was left out (to
