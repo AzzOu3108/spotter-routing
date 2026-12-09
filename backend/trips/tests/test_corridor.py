@@ -252,7 +252,7 @@ def test_heatmap_legend_and_cell_size() -> None:
     plan = _small_plan()
     heatmap = build_corridor_heatmap(plan, [None] * len(plan.cells), DEPARTURE, 30_000)
     assert heatmap.cell_size_deg == 0.1
-    assert heatmap.legend.startswith("Forecast risk at departure + N h; sampled on a 0.1° (~11 km)")
+    assert heatmap.legend == "Forecast risk at departure + N h; sampled on a 0.1° (~11 km) grid"
 
 
 def test_heatmap_input_validation() -> None:

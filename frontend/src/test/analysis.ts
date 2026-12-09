@@ -165,7 +165,7 @@ export const CORRIDOR: Corridor = {
     CORRIDOR_HOURS.map((_, hour) => (hour === 48 ? null : hour < 24 ? 4 : 3)),
     CORRIDOR_HOURS.map((_, hour) => (hour >= 30 ? null : 1)),
   ],
-  legend: 'Forecast risk at departure + N h; sampled on a 0.2° (~22 km) grid, smoothed between points for display',
+  legend: 'Forecast risk at departure + N h; sampled on a 0.2° (~22 km) grid',
   cell_size_deg: 0.2,
 }
 
