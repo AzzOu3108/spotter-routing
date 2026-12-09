@@ -503,7 +503,8 @@ def _safety_warnings(
             TripWarning(
                 WarningCode.DRIVING_LIMIT,
                 Severity.INFO,
-                f"{', '.join(long_routes)} need more than 11 hours of driving. {timing}",
+                f"{', '.join(long_routes)} {'needs' if len(long_routes) == 1 else 'need'} "
+                f"more than 11 hours of driving. {timing}",
             )
         )
     return warnings

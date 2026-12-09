@@ -571,6 +571,19 @@ def test_routes_over_11_hours_get_a_driving_limit_notice(
     assert warning["message"].startswith("Route 1, Route 2, Route 3 need more than 11 hours")
 
 
+def test_one_long_route_gets_a_singular_driving_limit_notice(
+    client: APIClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def only_the_first_is_long(routes: list[Route]) -> list[Route]:
+        return [routes[0]] + [
+            replace(r, duration_seconds=10 * 3600.0, sections=()) for r in routes[1:]
+        ]
+
+    _use_routing(monkeypatch, StubRouting(only_the_first_is_long))
+    warning = _warning(_analyze(client, monkeypatch), "driving_limit")
+    assert warning["message"].startswith("Route 1 needs more than 11 hours of driving.")
+
+
 # --- Rest breaks (DEV-28) ----------------------------------------------------------------------
 
 HOUR = timedelta(hours=1)

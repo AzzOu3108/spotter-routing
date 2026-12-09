@@ -105,7 +105,7 @@ refuses this mode when `DJANGO_DEBUG` is off. For real routes anywhere in the US
 
 | Where | Command | What runs |
 | --- | --- | --- |
-| `backend/` | `.venv/Scripts/python -m pytest` | 929 tests: domain rules and its import guard, providers (recorded answers, no live calls), API, settings |
+| `backend/` | `.venv/Scripts/python -m pytest` | 930 tests: domain rules and its import guard, providers (recorded answers, no live calls), API, settings |
 | `backend/` | `.venv/Scripts/ruff check . && .venv/Scripts/mypy` | Lint, and strict type checking of the domain, providers and services |
 | `frontend/` | `npm test` | 333 tests (Vitest, Testing Library) |
 | `frontend/` | `npm run typecheck && npm run lint && npm run build` | TypeScript, oxlint, production build |

@@ -12,7 +12,7 @@ const FEWER: Warning = {
 const LONG: Warning = {
   code: 'driving_limit',
   severity: 'info',
-  message: 'Route 1 need more than 11 hours of driving.',
+  message: 'Route 1 needs more than 11 hours of driving.',
 }
 const UNSAFE: Warning = {
   code: 'all_routes_no_travel',

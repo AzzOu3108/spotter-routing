@@ -190,7 +190,8 @@ def build_corridor_heatmap(
     size = plan.corridor_cell_deg
     legend = "Forecast risk at departure + N h"
     if size is not None:
-        legend += f"; sampled on a {_describe(size)} grid, smoothed between points for display"
+        # The frontend adds that band edges are smoothed for display (ForecastPanel.tsx).
+        legend += f"; sampled on a {_describe(size)} grid"
     return CorridorHeatmap(
         hours_utc=hours,
         points=plan.corridor_points,
